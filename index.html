@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#ebe7df">
+  <title>WaveTree</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <main id="app">
+    <canvas id="scene-canvas" aria-label="Interactive minimalist tree and quiet lake"></canvas>
+    
+    <header id="hud-top">
+      <div id="limb-toggle" class="glass-pill" role="group" aria-label="Force limb">
+        <button type="button" class="limb-btn" data-limb="arm" aria-pressed="false">Arm <span class="sub-tag">50%</span></button>
+        <button type="button" class="limb-btn active" data-limb="leg" aria-pressed="true">Leg <span class="sub-tag">100%</span></button>
+      </div>
+
+      <div id="amplitude-bar" class="glass-pill" role="group" aria-label="Wave amplitude">
+        <button type="button" id="amp-auto-btn" class="amp-btn active" title="Auto-detect wave amplitude from swing">Auto</button>
+        <button type="button" class="amp-btn" data-amp="0.10">10%</button>
+        <button type="button" class="amp-btn" data-amp="0.20">20%</button>
+        <button type="button" class="amp-btn" data-amp="0.40">40%</button>
+        <button type="button" class="amp-btn" data-amp="0.60">60%</button>
+        <button type="button" class="amp-btn" data-amp="0.80">80%</button>
+      </div>
+
+      <button type="button" id="reset-tree-btn" class="glass-icon-btn" aria-label="Regrow leaves" title="Regrow leaves">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.73-5.73"/>
+        </svg>
+      </button>
+    </header>
+
+    <div id="wave-hint">Swing finger to wave the branches</div>
+
+    <nav id="tree-picker" aria-label="Tree species selector">
+      <div id="tree-popout" role="menu" aria-hidden="true">
+        <button type="button" class="tree-choice active" data-tree="cherry" role="menuitem"><span class="swatch swatch-cherry"></span><span class="tree-name">Cherry</span></button>
+        <button type="button" class="tree-choice" data-tree="peach" role="menuitem"><span class="swatch swatch-peach"></span><span class="tree-name">Peach</span></button>
+        <button type="button" class="tree-choice" data-tree="maple" role="menuitem"><span class="swatch swatch-maple"></span><span class="tree-name">Japanese Maple</span></button>
+        <button type="button" class="tree-choice" data-tree="willow" role="menuitem"><span class="swatch swatch-willow"></span><span class="tree-name">Willow</span></button>
+        <button type="button" class="tree-choice" data-tree="ginkgo" role="menuitem"><span class="swatch swatch-ginkgo"></span><span class="tree-name">Ginkgo</span></button>
+      </div>
+      <button type="button" id="tree-chooser-btn" aria-expanded="false" aria-controls="tree-popout" aria-label="Choose tree" title="Choose tree">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22v-8"/>
+          <path d="M12 17l-2.5-2.5"/>
+          <path d="M12 15.5l2.5-2"/>
+          <path d="M7.5 14.5a4.5 4.5 0 0 1-.8-8.9A5.2 5.2 0 0 1 16.8 5a4.2 4.2 0 0 1 .7 8.3"/>
+          <path d="M8 22h8"/>
+        </svg>
+        <span id="active-tree-dot" class="swatch swatch-cherry"></span>
+      </button>
+    </nav>
+  </main>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

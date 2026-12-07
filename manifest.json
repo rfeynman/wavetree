@@ -1,0 +1,16 @@
+{
+  "name": "WaveTree",
+  "short_name": "WaveTree",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ebe7df",
+  "theme_color": "#ebe7df",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
