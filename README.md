@@ -1,6 +1,6 @@
 # WaveTree
 
-Minimalist zen tree and quiet lake simulator optimized for iPhone Safari (`wavetree.pages.dev`).
+Minimalist zen tree and quiet lake simulator optimized for iPhone Safari (`https://wave-tree.pages.dev`).
 
 ## Overview
 
