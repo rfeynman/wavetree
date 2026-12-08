@@ -4,7 +4,7 @@ import { getSpecies } from './species.js';
 import { LandscapeScene } from './scene.js';
 import { ProceduralTree } from './tree.js';
 import { FoliageSystem } from './leaves.js';
-import { GoldenRetrieverPuppy } from './dog.js';
+import { TreePuppy } from './dog.js';
 import { WaveGestureTracker } from './gesture.js';
 import { WaveTreeUI } from './ui.js';
 
@@ -25,7 +25,7 @@ class WaveTreeApp {
     this.scene = new LandscapeScene();
     this.tree = new ProceduralTree(this.activeSpeciesId);
     this.foliage = new FoliageSystem();
-    this.dog = new GoldenRetrieverPuppy();
+    this.dog = new TreePuppy(getSpecies(this.activeSpeciesId).dogBreed);
 
     this.ui = new WaveTreeUI({
       initialTree: this.activeSpeciesId,
@@ -125,6 +125,7 @@ class WaveTreeApp {
     const layout = this.scene.getLayout();
     this.tree.build(sp.id, layout);
     this.foliage.initForTree(sp.id, this.tree, layout);
+    this.dog.setBreed(sp.dogBreed);
     this.dog.reset();
   }
 

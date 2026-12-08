@@ -6,6 +6,7 @@ export const SPECIES = {
   cherry: {
     id: 'cherry',
     name: 'Cherry',
+    dogBreed: 'poodle',
     leafShape: 'sakura',
     hasSinglePetals: true,
     singlePetalRatio: 0.26,
@@ -58,6 +59,7 @@ export const SPECIES = {
   peach: {
     id: 'peach',
     name: 'Peach',
+    dogBreed: 'golden',
     leafShape: 'peach',
     hasSinglePetals: true,
     singlePetalRatio: 0.25,
@@ -110,6 +112,7 @@ export const SPECIES = {
   maple: {
     id: 'maple',
     name: 'Japanese Maple',
+    dogBreed: 'doge',
     leafShape: 'maple',
     hasSinglePetals: false,
     singlePetalRatio: 0,
@@ -162,6 +165,7 @@ export const SPECIES = {
   willow: {
     id: 'willow',
     name: 'Willow',
+    dogBreed: 'corgi',
     leafShape: 'willow',
     hasSinglePetals: false,
     singlePetalRatio: 0,
@@ -203,6 +207,7 @@ export const SPECIES = {
       baseScale: 0.86,
       spriteDrawSize: 27,
       stiffnessScale: 0.84,
+      swingScale: 0.50,
       flutterAmp: 24,
       flutterFreq: 2.8,
       terminalVyBase: 78,
@@ -214,6 +219,7 @@ export const SPECIES = {
   ginkgo: {
     id: 'ginkgo',
     name: 'Ginkgo',
+    dogBreed: 'collie',
     leafShape: 'ginkgo',
     hasSinglePetals: false,
     singlePetalRatio: 0,

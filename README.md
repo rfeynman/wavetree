@@ -22,11 +22,11 @@ Minimalist interactive botanical tree and quiet lake experience optimized for iP
 
 Selected from the bottom pop-out tree chooser button:
 
-1. **Cherry (`cherry`)**: Soft pink 5-petal sakura blossoms and petals; **ground** is light, fresh new green early-spring meadow with tender sprout blades.
-2. **Peach (`peach`)**: Pure white 5-petal blossoms and petals; **ground** is light early-to-mid spring meadow green with fuller spring grass blades.
-3. **Japanese Maple (`maple`)**: Deep crimson palmate leaves; **ground** is a fall blend of green and golden-yellow grass patches and interwoven green/yellow blades.
-4. **Willow (`willow`)**: Fresh green slender lance leaves on a full, rounded 7-bough fountain crown (with enriched top-center and top-right branches) whose weeping shoots curve outward first and then drape downward; **ground** is damp, moist brown lakeside soil with light-green patches and tender young grass sprouts starting to grow.
-5. **Ginkgo (`ginkgo`)**: Luminous golden-yellow fan leaves; **ground** is earthy brown soil topped with tufts of pale whitish-yellow dry grass.
+1. **Cherry (`cherry`)**: Soft pink 5-petal sakura blossoms and petals; **ground** is light, fresh new green early-spring meadow with tender sprout blades; **dog finale**: White Poodle.
+2. **Peach (`peach`)**: Pure white 5-petal blossoms and petals; **ground** is light early-to-mid spring meadow green with fuller spring grass blades; **dog finale**: Golden Retriever.
+3. **Japanese Maple (`maple`)**: Deep crimson palmate leaves; **ground** is a fall blend of green and golden-yellow grass patches and interwoven green/yellow blades; **dog finale**: Doge (Shiba Inu).
+4. **Willow (`willow`)**: Fresh green slender lance leaves on a full, rounded 7-bough fountain crown (with enriched top-center and top-right branches) whose weeping shoots curve outward first and then drape downward, swinging at `50%` amplitude (`swingScale = 0.50`); **ground** is damp, moist brown lakeside soil with light-green patches and tender young grass sprouts starting to grow; **dog finale**: Corgi.
+5. **Ginkgo (`ginkgo`)**: Luminous golden-yellow fan leaves; **ground** is earthy brown soil topped with tufts of pale whitish-yellow dry grass; **dog finale**: Black & White Border Collie.
 
 ## Physics & Minimalist Controls
 
@@ -37,14 +37,17 @@ Selected from the bottom pop-out tree chooser button:
   - Works automatically from finger/mouse swing excursion and speed (no manual percentage selector bar on screen).
   - Higher amplitude accelerates leaf drop speed and widens ground scatter range.
   - Shedding follows a long-tail decaying canopy curve ($0.019 + 0.981 \cdot R^{1.80}$, `minKeep = 0`, background clusters fading to `0`, `dropRateBase` `65–85`): drops abundantly at the beginning, slows down naturally, and takes **~80–100 seconds of energetic waving** to shake all 100% of leaves off down to bare branches.
-- **Tree-Centered Foreground Leaf Carpet**:
-  - Most fallen leaves/flowers (~70%+) cluster in a rich mound around and beneath the tree, while an outer wind-blown tail (~25%–35%) scatters further out across the hillside and close foreground.
+- **Center-Focused Foreground Leaf Carpet**:
+  - ~78% of fallen leaves/flowers cluster around and beneath the tree via a 4-sample bell curve, while the outer ~22% tapers smoothly to zero right before the screen edges (with a soft air cushion on kicked leaves) so leaves barely reach the edge and never pile up along borders.
   - Fallen leaves match the active tree's canopy palette and scale larger and sharper (`~1.4x–1.7x`) in the front foreground.
-- **Golden Retriever Puppy Finale (`js/dog.js`)**:
-  - Once 100% of the tree's leaves/flowers have fallen and covered the ground, a fluffy Golden Retriever puppy runs in from outside the screen, bounds through the leaf carpet scuffing a trail and kicking clouds of leaves up along his trace, then sits front-and-center wagging his tail and making a happy smiling face at you.
+- **Tree-Matched Dog Finale (`js/dog.js`)**:
+  - Once 100% of the tree's leaves/flowers have fallen and covered the ground, a `2x`-sized breed matched to the active tree (Cherry → White Poodle, Peach → Golden Retriever, Japanese Maple → Doge/Shiba Inu, Willow → Corgi, Ginkgo → Black & White Border Collie) runs in from outside the screen, bounds through the leaf carpet scuffing a trail and kicking clouds of leaves up along its trace, then sits front-and-center wagging its tail and making a happy smiling face at you.
 
 ## Recent Published Updates
 
+- Added 5 tree-matched dog breeds in `js/dog.js` (`TreePuppy`): White Poodle for Cherry, Golden Retriever for Peach, Doge (Shiba Inu) for Japanese Maple, Corgi for Willow, and Black & White Border Collie for Ginkgo.
+- Reduced Willow branch swinging amplitude by `50%` (`swingScale: 0.50` in `js/species.js` and `js/tree.js`).
+- Replaced hard edge clamping in `js/leaves.js` with bell-tapered center-heavy landing distributions and an inward edge cushion so leaves concentrate around the tree, barely reach the screen edge at maximum spread, and no longer accumulate at the borders.
 - Added local live-reload workbench (`dev_server.py`, `Start-Local.command`, `iphone-preview.html`, `build_local.py`) served at `http://192.168.1.175:8080`.
 - Removed the on-screen `Auto / 10%–80%` amplitude selector bar (runs purely in automatic mode) and hid `50%` / `100%` text from the `Arm` and `Leg` buttons.
 - Implemented 5 species-specific seasonal grounds (Cherry early-spring new green, Peach early-to-mid spring green, Japanese Maple mixed green/yellow fall grass, Willow wet bare brown earth, Ginkgo brown soil with whitish-yellow grass).

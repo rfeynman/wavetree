@@ -140,6 +140,7 @@ export class ProceduralTree {
     }
 
     const stiffScale = this.species.physics.stiffnessScale;
+    const swingScale = this.species.physics.swingScale ?? 1.0;
     let stiffness = 48;
     let damping = 7.6;
     let torqueScale = 1.0;
@@ -177,6 +178,10 @@ export class ProceduralTree {
       shudderSens = 0.82;
       maxTheta = 0.42;
     }
+
+    // Scale branch swinging amplitude by species swingScale (0.50 on Willow = 50% swing amplitude)
+    torqueScale *= swingScale;
+    maxTheta *= swingScale;
 
     // Bark decorative grain paths (deterministic local UV offsets for depth <= 2)
     const grainLines = [];
@@ -1098,14 +1103,16 @@ export class ProceduralTree {
 
     // Harmonic excitation frequency increases with waving speed & reversal tempo
     const shudderOmega = 10.5 + rev * 2.6 + force * 4.5;
+    const swingScale = this.species.physics.swingScale ?? 1.0;
 
     for (let i = 0; i < this.branches.length; i++) {
       const b = this.branches[i];
 
       // Ambient serene idle breath
       const idleBreeze =
-        Math.sin(this.time * 0.85 + b.phase) * 0.14 +
-        Math.sin(this.time * 1.75 + b.phase * 1.6) * 0.06;
+        (Math.sin(this.time * 0.85 + b.phase) * 0.14 +
+          Math.sin(this.time * 1.75 + b.phase * 1.6) * 0.06) *
+        swingScale;
 
       // Active directional wave push + high-frequency branch/twig shudder
       const push = force * dir * 6.8;
