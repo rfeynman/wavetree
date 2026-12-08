@@ -4,17 +4,13 @@ export class WaveTreeUI {
     initialLimb = 'leg',
     onTreeChange,
     onLimbChange,
-    onAmplitudeLockChange,
     onReset,
   } = {}) {
     this.onTreeChange = onTreeChange || null;
     this.onLimbChange = onLimbChange || null;
-    this.onAmplitudeLockChange = onAmplitudeLockChange || null;
     this.onReset = onReset || null;
 
     this.limbToggle = document.getElementById('limb-toggle');
-    this.amplitudeBar = document.getElementById('amplitude-bar');
-    this.ampAutoBtn = document.getElementById('amp-auto-btn');
     this.resetTreeBtn = document.getElementById('reset-tree-btn');
     this.waveHint = document.getElementById('wave-hint');
     this.treePicker = document.getElementById('tree-picker');
@@ -25,21 +21,16 @@ export class WaveTreeUI {
     this.limbBtns = this.limbToggle
       ? Array.from(this.limbToggle.querySelectorAll('.limb-btn[data-limb]'))
       : [];
-    this.ampTierBtns = this.amplitudeBar
-      ? Array.from(this.amplitudeBar.querySelectorAll('[data-amp]'))
-      : [];
     this.treeChoiceBtns = this.treePopout
       ? Array.from(this.treePopout.querySelectorAll('.tree-choice[data-tree]'))
       : [];
 
     this.activeLimb = initialLimb;
     this.activeTree = initialTree;
-    this.lockedAmplitude = null;
     this.isPopoutOpen = false;
 
     this._applyLimbUI(this.activeLimb);
     this._applyTreeUI(this.activeTree);
-    this._applyAmplitudeLockUI(null);
     this._bindEvents();
   }
 
@@ -51,30 +42,6 @@ export class WaveTreeUI {
         this._applyLimbUI(limb);
         const force = limb === 'arm' ? 0.5 : 1.0;
         this.onLimbChange?.(limb, force);
-      });
-    }
-
-    if (this.ampAutoBtn) {
-      this.ampAutoBtn.addEventListener('click', () => {
-        this.lockedAmplitude = null;
-        this._applyAmplitudeLockUI(null);
-        this.onAmplitudeLockChange?.(null);
-      });
-    }
-
-    for (const btn of this.ampTierBtns) {
-      btn.addEventListener('click', () => {
-        const tier = Number(btn.dataset.amp);
-        if (!Number.isFinite(tier)) return;
-
-        if (this.lockedAmplitude !== null && Math.abs(this.lockedAmplitude - tier) < 0.001) {
-          this.lockedAmplitude = null;
-        } else {
-          this.lockedAmplitude = tier;
-        }
-
-        this._applyAmplitudeLockUI(this.lockedAmplitude);
-        this.onAmplitudeLockChange?.(this.lockedAmplitude);
       });
     }
 
@@ -129,22 +96,6 @@ export class WaveTreeUI {
     }
   }
 
-  _applyAmplitudeLockUI(lockedTier) {
-    const isAuto = lockedTier === null;
-    if (this.ampAutoBtn) {
-      this.ampAutoBtn.classList.toggle('active', isAuto);
-    }
-
-    for (const btn of this.ampTierBtns) {
-      const btnTier = Number(btn.dataset.amp);
-      const isActive = !isAuto && Math.abs(btnTier - lockedTier) < 0.001;
-      btn.classList.toggle('active', isActive);
-      if (!isAuto) {
-        btn.classList.remove('detected');
-      }
-    }
-  }
-
   _setPopoutOpen(open) {
     this.isPopoutOpen = Boolean(open);
     if (this.treePopout) {
@@ -156,20 +107,8 @@ export class WaveTreeUI {
     }
   }
 
-  updateWaveDisplay({ active, detectedTier, lockedAmplitude } = {}) {
-    const effectiveLocked =
-      lockedAmplitude === undefined ? this.lockedAmplitude : lockedAmplitude;
-    const isAuto = effectiveLocked === null;
-
-    for (const btn of this.ampTierBtns) {
-      const btnTier = Number(btn.dataset.amp);
-      const highlight =
-        isAuto &&
-        Boolean(active) &&
-        Number.isFinite(detectedTier) &&
-        Math.abs(btnTier - detectedTier) < 0.001;
-      btn.classList.toggle('detected', highlight);
-    }
+  updateWaveDisplay() {
+    // Amplitude runs purely in automatic detection mode without HUD bar clutter
   }
 
   hideHint() {

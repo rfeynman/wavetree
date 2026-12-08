@@ -873,18 +873,19 @@ export class FoliageSystem {
       leaf.worldAngle = leaf.restAngle + deltaA + flutter;
     }
 
-    // 2. Decaying Detachment Rate: burst at beginning, smoothly slows down as R decreases
-    const minKeep = Math.round(this.initialCount * 0.06);
+    // 2. Decaying Detachment Rate: burst at beginning, slows down as R decreases, and drops 100% to bare branches
+    const minKeep = 0;
     const remainingRatio = this.attachedCount / Math.max(1, this.initialCount);
 
     if (active && this.attachedCount > minKeep && anchors.length > 0 && layout) {
-      const decayCurve = Math.pow(remainingRatio, 1.85);
+      // Long-tail depletion curve: rich initial shower, gradual mid slowdown, and drawn-out ~80-100s tail to shake 100% bare
+      const decayCurve = 0.019 + 0.981 * Math.pow(remainingRatio, 1.80);
       const forceTerm = Math.pow(limbForce * ampTier, 1.25);
       const speedTerm = 0.4 + 0.9 * speedFactor;
       const dropRate = this.species.physics.dropRateBase * forceTerm * speedTerm * decayCurve;
 
       this.dropAccumulator += dropRate * safeDt;
-      const toSpawn = Math.min(12, Math.floor(this.dropAccumulator));
+      const toSpawn = Math.min(14, Math.floor(this.dropAccumulator));
       if (toSpawn > 0) {
         this.dropAccumulator -= toSpawn;
         for (let s = 0; s < toSpawn; s++) {
@@ -892,8 +893,8 @@ export class FoliageSystem {
           this._detachBestCandidate(anchors, layout, ampTier, limbForce, directionX);
         }
       }
-    } else if (!active && this.attachedCount > minKeep && anchors.length > 0 && layout) {
-      // Gentle occasional idle breeze petal/leaf so the serene lake & tree stay alive
+    } else if (!active && this.attachedCount > Math.round(this.initialCount * 0.08) && anchors.length > 0 && layout) {
+      // Gentle occasional idle breeze petal/leaf when tree still has foliage
       this.idleTimer += safeDt;
       if (this.idleTimer >= 4.2) {
         this.idleTimer = 0;
@@ -944,17 +945,41 @@ export class FoliageSystem {
     const a = anchors[bestLeaf.anchorIdx];
     const sp = this.species;
 
-    // Perspective ground depth z in [0, 1] (0 = behind trunk / midground, 1 = closest foreground)
-    const zRaw = Math.random();
-    const z = zRaw < 0.12 ? zRaw : 0.12 + Math.pow((zRaw - 0.12) / 0.88, 0.86) * 0.88;
+    // Two-zone natural distribution:
+    // ~72% (slightly less at maximum gust) concentrates richly around & under the tree,
+    // while ~28%-36% scatters further away across the wider hillside & close foreground.
+    const outerProb = 0.24 + 0.14 * dropAmp;
+    const isOuterScatter = Math.random() < outerProb;
 
-    // Horizontal ground spread scales directly with wave amplitude (10% near trunk -> 80% full ground)
-    const halfSpreadX = layout.width * (0.13 + 0.41 * dropAmp);
-    const trunkMix = clamp(0.56 - 0.54 * dropAmp, 0.04, 0.56);
-    const releaseCenter = layout.treeBaseX * trunkMix + bestLeaf.worldX * (1 - trunkMix);
-    const gustBias = directionX * halfSpreadX * (0.28 + 0.20 * limbForce);
-    const triangularScatter = (Math.random() - Math.random()) * halfSpreadX;
-    const targetX = clamp(releaseCenter + gustBias + triangularScatter, 14, layout.width - 14);
+    let z;
+    let targetX;
+
+    if (!isOuterScatter) {
+      // Core carpet mound clustered around the tree trunk & canopy drip-line
+      const uBell = (Math.random() + Math.random() + Math.random()) / 3 - 0.5; // bell curve in [-0.5, 0.5]
+      const coreSpreadX = layout.width * (0.24 + 0.24 * dropAmp);
+      const coreCenter = layout.treeBaseX * 0.58 + bestLeaf.worldX * 0.42;
+      const gentleGust = directionX * coreSpreadX * 0.16 * limbForce;
+      targetX = clamp(coreCenter + gentleGust + uBell * coreSpreadX * 2.0, 16, layout.width - 16);
+
+      // Depth concentrated around & just in front of the tree base (z in [0.04, 0.56])
+      const rDepth = Math.random();
+      if (rDepth < 0.18) {
+        z = (rDepth / 0.18) * 0.12; // behind/beside trunk
+      } else {
+        z = 0.12 + Math.pow((rDepth - 0.18) / 0.82, 1.45) * 0.48;
+      }
+    } else {
+      // Wind-carried outer tail drifting further away to left/right and close front foreground
+      const outerHalfSpreadX = layout.width * (0.26 + 0.44 * dropAmp);
+      const releaseCenter = layout.treeBaseX * 0.35 + bestLeaf.worldX * 0.65;
+      const gustBias = directionX * outerHalfSpreadX * (0.30 + 0.22 * limbForce);
+      const wideOffset = (Math.random() - 0.5) * 2 * outerHalfSpreadX;
+      targetX = clamp(releaseCenter + gustBias + wideOffset, 12, layout.width - 12);
+
+      // Reaches all the way up to the close foreground (z up to 0.98) for large crisp front leaves
+      z = 0.18 + Math.pow(Math.random(), 0.78) * 0.80;
+    }
 
     // Strictly clamp landingY to ground surface (never inside distant lake!)
     const shoreY = computeGroundSurfaceY(targetX, layout) + 5;
@@ -1026,6 +1051,31 @@ export class FoliageSystem {
     for (let i = this.fallingLeaves.length - 1; i >= 0; i--) {
       const p = this.fallingLeaves[i];
 
+      if (p.isKicked) {
+        // Ballistic kick-up arc with lively leaf flutter & gravity return to ground
+        p.vy += 490 * dt;
+        p.flutterPhase += p.flutterFreq * 1.45 * dt;
+        const flutterPush = Math.sin(p.flutterPhase) * p.flutterAmp * 0.85;
+        p.vx *= Math.exp(-2.1 * dt);
+        p.x += (p.vx + flutterPush) * dt;
+        p.y += p.vy * dt;
+
+        if (p.y < p.minApexY) {
+          p.minApexY = p.y;
+          p.apexDrop = Math.max(18, p.landingY - p.minApexY);
+        }
+
+        p.angle += p.spinRate * dt;
+        p.tumblePhase += p.tumbleSpeed * dt;
+
+        if (p.vy > 0 && p.y >= p.landingY) {
+          const finalX = clamp(p.x, 10, layout.width - 10);
+          this._stampGroundLeaf(finalX, p.landingY, p, layout);
+          this.fallingLeaves.splice(i, 1);
+        }
+        continue;
+      }
+
       // Accelerate vertically toward amplitude-scaled terminal velocity
       p.vy += (p.vyTarget - p.vy) * (1 - Math.exp(-3.4 * dt));
 
@@ -1056,6 +1106,86 @@ export class FoliageSystem {
         this._stampGroundLeaf(finalX, p.landingY, p, layout);
         this.fallingLeaves.splice(i, 1);
       }
+    }
+  }
+
+  kickLeavesAt(x, y, runnerVx, count = 5, layout = null) {
+    if (!this.atlas || !layout || this.landedCount <= 0) return;
+
+    const sp = this.species;
+    const shoreY = computeGroundSurfaceY(clamp(x, 0, layout.width), layout) + 5;
+    const maxGroundY = layout.height - 12;
+    const frontSpan = Math.max(16, maxGroundY - layout.treeBaseY);
+
+    // Softly part/scuff the settled leaf carpet along the puppy's paw strike so his trace shows!
+    if (this.groundLayers.length >= 4) {
+      for (let b = 1; b <= 3; b++) {
+        const gctx = this.groundLayers[b].ctx;
+        gctx.save();
+        gctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        gctx.globalCompositeOperation = 'destination-out';
+        const rx = 26 + Math.random() * 10;
+        const ry = 10 + Math.random() * 5;
+        gctx.translate(x, y - this.bandTopY);
+        gctx.scale(1, ry / rx);
+        const scuff = gctx.createRadialGradient(0, 0, 1, 0, 0, rx);
+        scuff.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+        scuff.addColorStop(0.65, 'rgba(0, 0, 0, 0.18)');
+        scuff.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        gctx.fillStyle = scuff;
+        gctx.beginPath();
+        gctx.arc(0, 0, rx, 0, Math.PI * 2);
+        gctx.fill();
+        gctx.restore();
+      }
+    }
+
+    for (let i = 0; i < count; i++) {
+      const spawnX = clamp(x + (Math.random() - 0.5) * 24, 12, layout.width - 12);
+      const spawnY = clamp(y + (Math.random() - 0.5) * 10, shoreY + 2, maxGroundY);
+      const landY = clamp(spawnY + (Math.random() - 0.42) * 32, shoreY + 2, maxGroundY);
+      const z = clamp(0.14 + ((landY - layout.treeBaseY) / frontSpan) * 0.84, 0.08, 0.98);
+      const groundScale = sp.physics.baseScale * (1.06 + 0.64 * z);
+
+      const spawnSinglePetal = sp.hasSinglePetals && Math.random() < sp.singlePetalRatio * 1.1;
+      const variantIdx = spawnSinglePetal
+        ? Math.floor(Math.random() * this.atlas.singlePetals.length)
+        : Math.floor(Math.random() * this.atlas.sprites.length);
+
+      // Spray upward and backward/sideways behind the kicking paws
+      const kickVx =
+        -runnerVx * (0.22 + Math.random() * 0.44) +
+        (Math.random() - 0.5) * 215;
+      const kickVy = -(155 + Math.random() * 185);
+
+      this.fallingLeaves.push({
+        isKicked: true,
+        x: spawnX,
+        y: spawnY,
+        startY: spawnY,
+        minApexY: spawnY,
+        apexDrop: 46,
+        vx: kickVx,
+        vy: kickVy,
+        vyTarget: 180,
+        targetX: spawnX,
+        landingY: landY,
+        z,
+        dropAmp: 0.5,
+        startScale: groundScale,
+        targetGroundScale: groundScale,
+        scale: groundScale,
+        angle: Math.random() * Math.PI * 2,
+        spinRate: (Math.random() - 0.5) * 10.5,
+        tumblePhase: Math.random() * Math.PI * 2,
+        tumbleSpeed: 4.5 + Math.random() * 4.0,
+        flutterPhase: Math.random() * Math.PI * 2,
+        flutterFreq: sp.physics.flutterFreq * 1.25,
+        flutterAmp: sp.physics.flutterAmp * 0.9,
+        variantIdx,
+        isSinglePetal: spawnSinglePetal,
+        landAngle: Math.random() * Math.PI * 2,
+      });
     }
   }
 
@@ -1116,7 +1246,9 @@ export class FoliageSystem {
     gctx.drawImage(sprite, -drawPx * 0.5, -drawPx * 0.5, drawPx, drawPx);
     gctx.restore();
 
-    this.landedCount++;
+    if (!p.isKicked) {
+      this.landedCount++;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1142,15 +1274,14 @@ export class FoliageSystem {
     ctx.save();
     const baseT = ctx.getTransform();
 
-    // 1. Deep shadowed canopy clusters (thin gently as tree sheds)
-    const clusterAlpha = (0.22 + 0.72 * Math.pow(remainingRatio, 0.72)) * grow;
-    if (clusterAlpha > 0.02 && this.backdropClusters.length > 0) {
+    // 1. Deep shadowed canopy clusters (fade completely to 0 as all leaves drop!)
+    const clusterAlpha = 0.92 * Math.pow(remainingRatio, 1.15) * grow;
+    if (remainingRatio > 0.01 && clusterAlpha > 0.015 && this.backdropClusters.length > 0) {
       ctx.globalAlpha = clusterAlpha;
       const clusterSize = baseSize * 2.55 * grow;
       for (let i = 0; i < this.backdropClusters.length; i++) {
         const cl = this.backdropClusters[i];
-        // Gradually retire outer backdrop clusters when crown drops low
-        if (remainingRatio < cl.releaseThreshold * 0.55) continue;
+        if (remainingRatio < cl.releaseThreshold * 0.75) continue;
 
         const cx = cl._worldX;
         const cy = cl._worldY;
@@ -1260,8 +1391,13 @@ export class FoliageSystem {
 
     for (let i = 0; i < this.fallingLeaves.length; i++) {
       const p = this.fallingLeaves[i];
-      const totalFall = Math.max(24, p.landingY - p.startY);
-      const tFlight = clamp((p.y - p.startY) / totalFall, 0, 1);
+      let tFlight;
+      if (p.isKicked) {
+        tFlight = p.vy > 0 ? clamp(1 - (p.landingY - p.y) / Math.max(20, p.apexDrop || 46), 0, 1) : 0;
+      } else {
+        const totalFall = Math.max(24, p.landingY - p.startY);
+        tFlight = clamp((p.y - p.startY) / totalFall, 0, 1);
+      }
 
       // 3D tumble cosine flip in mid-air, opening smoothly flat before ground contact
       const rawTilt = 0.36 + 0.64 * Math.abs(Math.cos(p.tumblePhase));

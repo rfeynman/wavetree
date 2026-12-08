@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WaveTree — Local iPhone Workbench</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 18px;
+      background: #1c1b19;
+      color: #eae6df;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+    }
+    .badge {
+      color: #9fe2b3;
+      font-weight: 600;
+      padding-right: 6px;
+      border-right: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .toolbar button, .toolbar a {
+      background: rgba(255, 255, 255, 0.08);
+      color: #eae6df;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.18s ease;
+    }
+    .toolbar button:hover, .toolbar a:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+    .toolbar button.active {
+      background: #ebe7df;
+      color: #1c1b19;
+      font-weight: 600;
+    }
+    .phone-shell {
+      position: relative;
+      width: 393px;
+      height: 852px;
+      border-radius: 50px;
+      padding: 12px;
+      background: linear-gradient(145deg, #353330, #141312);
+      box-shadow:
+        0 24px 65px rgba(0, 0, 0, 0.55),
+        inset 0 0 0 2px rgba(255, 255, 255, 0.14);
+      transition: width 0.25s ease, height 0.25s ease;
+    }
+    .dynamic-island {
+      position: absolute;
+      top: 21px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 112px;
+      height: 30px;
+      background: #080808;
+      border-radius: 999px;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 40px;
+      overflow: hidden;
+      background: #ebe7df;
+      border: none;
+      display: block;
+    }
+    .home-bar {
+      position: absolute;
+      bottom: 19px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 132px;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(35, 32, 28, 0.32);
+      z-index: 10;
+      pointer-events: none;
+    }
+    .note {
+      font-size: 11.5px;
+      color: rgba(234, 230, 223, 0.55);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span class="badge">LOCAL SANDBOX</span>
+    <button type="button" data-size="375x667">iPhone SE (375×667)</button>
+    <button type="button" class="active" data-size="393x852">iPhone 15/16 Pro (393×852)</button>
+    <button type="button" data-size="440x956">iPhone Pro Max (440×956)</button>
+    <button type="button" id="reload-btn">Reload Preview</button>
+    <a id="full-link" href="./index.html" target="_blank">Open Full Tab ↗</a>
+  </div>
+
+  <div class="phone-shell" id="phone-shell">
+    <div class="dynamic-island"></div>
+    <iframe id="preview-frame" class="screen" title="WaveTree iPhone Preview"></iframe>
+    <div class="home-bar"></div>
+  </div>
+
+  <div class="note">
+    Edit files in <code>/Users/wange/coding/html/wavetree</code> — local changes stay on your Mac until you push to GitHub or Cloudflare.
+  </div>
+
+  <script>
+    const isFileProtocol = window.location.protocol === 'file:';
+    const targetUrl = isFileProtocol ? './local-preview.html' : './index.html';
+    const frame = document.getElementById('preview-frame');
+    const fullLink = document.getElementById('full-link');
+    const shell = document.getElementById('phone-shell');
+
+    fullLink.href = targetUrl;
+    frame.src = targetUrl;
+
+    document.querySelectorAll('[data-size]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-size]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const [w, h] = btn.dataset.size.split('x').map(Number);
+        shell.style.width = (w + 24) + 'px';
+        shell.style.height = (h + 24) + 'px';
+      });
+    });
+
+    document.getElementById('reload-btn').addEventListener('click', () => {
+      frame.src = targetUrl + (isFileProtocol ? '' : '?t=' + Date.now());
+    });
+
+    // Live auto-reload when served by dev_server.py
+    if (!isFileProtocol) {
+      let lastMtime = null;
+      setInterval(async () => {
+        try {
+          const res = await fetch('/__mtime', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (lastMtime !== null && data.mtime > lastMtime) {
+            lastMtime = data.mtime;
+            frame.src = targetUrl + '?t=' + Date.now();
+          } else {
+            lastMtime = data.mtime;
+          }
+        } catch (_) {}
+      }, 1000);
+    }
+  </script>
+</body>
+</html>

@@ -4,6 +4,7 @@ import { getSpecies } from './species.js';
 import { LandscapeScene } from './scene.js';
 import { ProceduralTree } from './tree.js';
 import { FoliageSystem } from './leaves.js';
+import { GoldenRetrieverPuppy } from './dog.js';
 import { WaveGestureTracker } from './gesture.js';
 import { WaveTreeUI } from './ui.js';
 
@@ -24,6 +25,7 @@ class WaveTreeApp {
     this.scene = new LandscapeScene();
     this.tree = new ProceduralTree(this.activeSpeciesId);
     this.foliage = new FoliageSystem();
+    this.dog = new GoldenRetrieverPuppy();
 
     this.ui = new WaveTreeUI({
       initialTree: this.activeSpeciesId,
@@ -32,9 +34,6 @@ class WaveTreeApp {
       onLimbChange: (limb, force) => {
         this.limb = limb;
         this.limbForce = force;
-      },
-      onAmplitudeLockChange: (lockedTier) => {
-        this.gesture.setLockedAmplitude(lockedTier);
       },
       onReset: () => this.resetCurrentTree(),
     });
@@ -126,11 +125,13 @@ class WaveTreeApp {
     const layout = this.scene.getLayout();
     this.tree.build(sp.id, layout);
     this.foliage.initForTree(sp.id, this.tree, layout);
+    this.dog.reset();
   }
 
   resetCurrentTree() {
     const layout = this.scene.getLayout();
     this.foliage.resetCanopy(this.tree, layout);
+    this.dog.reset();
   }
 
   _drawWaveRibbon(ctx, trailPoints) {
@@ -183,6 +184,7 @@ class WaveTreeApp {
       this.scene.update(dt);
       this.tree.update(dt, waveInput);
       this.foliage.update(dt, this.tree, layout, waveInput);
+      this.dog.update(dt, layout, this.foliage, gestureState);
 
       const ctx = this.ctx;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -196,6 +198,7 @@ class WaveTreeApp {
       this.tree.drawTrunkAndBranches(ctx);
       this.foliage.drawCanopyFront(ctx);
       this.foliage.drawGroundLeavesFront(ctx);
+      this.dog.draw(ctx, this.foliage);
       this.foliage.drawFallingLeaves(ctx);
       this._drawWaveRibbon(ctx, this.gesture.getTrailPoints());
 

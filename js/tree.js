@@ -686,21 +686,21 @@ export class ProceduralTree {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. WILLOW — Sturdy trunk, arched crown & multi-segment weeping curtains
+  // 4. WILLOW — Sturdy trunk, full rounded dome (rich top & top-right crown) & curved-then-down shoots
   // ---------------------------------------------------------------------------
   _buildWillow(rng, baseX, baseY, spanW, spanH) {
-    const trunkH = spanH * 0.44;
+    const trunkH = spanH * 0.46;
     const trunkPts = this._sampleSplinePoints(
       baseX,
       baseY + 2,
-      baseX - spanW * 0.03,
+      baseX - spanW * 0.030,
       baseY - trunkH * 0.36,
-      baseX + spanW * 0.02,
-      baseY - trunkH * 0.75,
-      baseX - spanW * 0.01,
+      baseX + spanW * 0.022,
+      baseY - trunkH * 0.74,
+      baseX + spanW * 0.004,
       baseY - trunkH,
       8,
-      spanW * 0.014,
+      spanW * 0.013,
       rng
     );
 
@@ -710,123 +710,214 @@ export class ProceduralTree {
       depth: 0,
       restPts: trunkPts,
       startRadius: trunkR0,
-      endRadius: trunkR0 * 0.56,
+      endRadius: trunkR0 * 0.38,
       layerOrder: 1,
       rng,
     });
 
-    // Broad arched fountain crown boughs
+    // 7 fountain-arched primary boughs forming a full, lush rounded dome (filling top-center & top-right cleanly)
     const crownSpecs = [
-      { t: 0.80, angle: -Math.PI + 0.54, len: spanW * 0.39, bend: 0.32, rScale: 0.58, layer: 2 },
-      { t: 0.88, angle: -Math.PI * 0.5 - 0.48, len: spanH * 0.44, bend: 0.26, rScale: 0.62, layer: 1 },
-      { t: 0.94, angle: -Math.PI * 0.5 - 0.02, len: spanH * 0.46, bend: -0.16, rScale: 0.58, layer: 0 },
-      { t: 0.90, angle: -Math.PI * 0.5 + 0.46, len: spanH * 0.44, bend: -0.26, rScale: 0.62, layer: 1 },
-      { t: 0.82, angle: -0.54, len: spanW * 0.39, bend: -0.32, rScale: 0.58, layer: 2 },
+      // Left lower, mid-upper, and high top-left arches
+      { t: 0.75, angle: -Math.PI + 0.46, len: spanW * 0.36, archLift: 0.35, tipDroop: 0.16, rScale: 0.54, layer: 2, defaultSign: -1, isTopDome: false },
+      { t: 0.86, angle: -Math.PI * 0.5 - 0.52, len: spanH * 0.44, archLift: 0.32, tipDroop: 0.12, rScale: 0.58, layer: 1, defaultSign: -1, isTopDome: true },
+      { t: 0.94, angle: -Math.PI * 0.5 - 0.24, len: spanH * 0.46, archLift: 0.25, tipDroop: 0.08, rScale: 0.55, layer: 0, defaultSign: -1, isTopDome: true },
+      // Central apex crown leader (bridges top-left and top-right seamlessly)
+      { t: 0.99, angle: -Math.PI * 0.5 + 0.03, len: spanH * 0.47, archLift: 0.23, tipDroop: 0.06, rScale: 0.62, layer: 1, defaultSign: 1, isTopDome: true },
+      // High top-right dome leader, upper-right arch, and lower-right sweeping bough
+      { t: 0.95, angle: -Math.PI * 0.5 + 0.27, len: spanH * 0.47, archLift: 0.26, tipDroop: 0.08, rScale: 0.58, layer: 2, defaultSign: 1, isTopDome: true },
+      { t: 0.88, angle: -Math.PI * 0.5 + 0.53, len: spanH * 0.45, archLift: 0.32, tipDroop: 0.11, rScale: 0.58, layer: 1, defaultSign: 1, isTopDome: true },
+      { t: 0.76, angle: -0.45, len: spanW * 0.36, archLift: 0.35, tipDroop: 0.16, rScale: 0.54, layer: 2, defaultSign: 1, isTopDome: false },
     ];
 
     const weepRoots = [];
 
-    for (const spec of crownSpecs) {
+    for (let cIdx = 0; cIdx < crownSpecs.length; cIdx++) {
+      const spec = crownSpecs[cIdx];
       const origin = this._getPointOnBranchRest(trunkIdx, spec.t);
       const x0 = origin.x;
       const y0 = origin.y;
-      const x1 = x0 + Math.cos(spec.angle) * spec.len;
-      const y1 = y0 + Math.sin(spec.angle) * spec.len;
-      const nx = -Math.sin(spec.angle);
-      const ny = Math.cos(spec.angle);
+      const dirX = Math.cos(spec.angle);
+      const dirY = Math.sin(spec.angle);
 
-      const cx1 = x0 + Math.cos(spec.angle) * spec.len * 0.35 + nx * spec.bend * spec.len * 0.42;
-      const cy1 = y0 + Math.sin(spec.angle) * spec.len * 0.35 + ny * spec.bend * spec.len * 0.42;
-      const cx2 = x0 + Math.cos(spec.angle) * spec.len * 0.72 + nx * spec.bend * spec.len * 0.24;
-      const cy2 = y0 + Math.sin(spec.angle) * spec.len * 0.72 + ny * spec.bend * spec.len * 0.24;
+      const x1 = x0 + dirX * spec.len;
+      const y1 = y0 + dirY * spec.len + spec.len * spec.tipDroop;
 
-      const pts = this._sampleSplinePoints(x0, y0, cx1, cy1, cx2, cy2, x1, y1, 7, spec.len * 0.025, rng);
+      const cx1 = x0 + dirX * spec.len * 0.34;
+      const cy1 = y0 + dirY * spec.len * 0.42 - spec.len * spec.archLift;
+      const cx2 = x0 + dirX * spec.len * 0.74;
+      const cy2 = y0 + dirY * spec.len * 0.78 - spec.len * spec.archLift * 0.45;
+
+      const pts = this._sampleSplinePoints(x0, y0, cx1, cy1, cx2, cy2, x1, y1, 8, spec.len * 0.017, rng);
       const pIdx = this._addBranch({
         parentIdx: trunkIdx,
         attachT: spec.t,
         depth: 1,
         restPts: pts,
         startRadius: origin.radius * spec.rScale,
-        endRadius: origin.radius * 0.20,
+        endRadius: Math.max(1.2, origin.radius * 0.17),
         layerOrder: spec.layer,
         rng,
       });
 
-      const subCount = 3;
+      // Add canopy anchors along upper primary boughs so the high dome crest itself is lush with foliage
+      for (let pa = 0; pa < 3; pa++) {
+        this._addAnchor({
+          branchIdx: pIdx,
+          spineT: 0.42 + (pa / 2) * 0.52,
+          offsetX: (rng() - 0.5) * spanW * 0.045,
+          offsetY: (rng() - 0.5) * spanW * 0.035,
+          depth: 1,
+          spreadRadius: spanW * 0.06,
+        });
+      }
+
+      // Top dome & top-right leaders get 4 secondary branches (including high upward-arching crown twigs!)
+      const subCount = spec.isTopDome ? 4 : 3;
       for (let s = 0; s < subCount; s++) {
-        const subT = 0.40 + (s / (subCount - 1)) * 0.56;
-        const side = s % 2 === 0 ? -1 : 1;
-        const subAngle = spec.angle + side * (0.28 + rng() * 0.22);
-        const subLen = spec.len * (0.42 + rng() * 0.16);
+        const subT = 0.32 + (s / (subCount - 1)) * 0.62;
         const subOrigin = this._getPointOnBranchRest(pIdx, subT);
 
-        const subIdx = this._spawnCrownTwigsAndAnchors({
-          rng,
+        // On top-dome leaders, fan secondary branches across BOTH high crest and outward arch to eliminate any top/top-right gap
+        let radialOutSign = spec.defaultSign;
+        if (cIdx === 3) {
+          // Center apex leader fans both right and left (biased right to enrich top-right dome)
+          radialOutSign = s === 1 ? -1 : 1;
+        } else if (Math.abs(subOrigin.x - baseX) > spanW * 0.055) {
+          radialOutSign = subOrigin.x >= baseX ? 1 : -1;
+        }
+
+        // First secondary branches on top-dome leaders arch higher (-0.75 to -1.15 rad) to build a rounded upper canopy crown!
+        const isHighCrestSub = spec.isTopDome && s < 2;
+        const elevAngle = isHighCrestSub
+          ? 0.62 + rng() * 0.44
+          : 0.36 + rng() * 0.40;
+        const baseOutAngle = radialOutSign > 0 ? -elevAngle : -Math.PI + elevAngle;
+
+        const subLen = spec.len * (isHighCrestSub ? 0.36 + rng() * 0.14 : 0.40 + rng() * 0.15);
+        const sx0 = subOrigin.x;
+        const sy0 = subOrigin.y;
+        const sDirX = Math.cos(baseOutAngle);
+        const sDirY = Math.sin(baseOutAngle);
+
+        const droopFactor = isHighCrestSub ? 0.18 + rng() * 0.10 : 0.32 + rng() * 0.12;
+        const sx1 = sx0 + sDirX * subLen;
+        const sy1 = sy0 + sDirY * subLen + subLen * droopFactor;
+        const scx1 = sx0 + sDirX * subLen * 0.36;
+        const scy1 = sy0 + sDirY * subLen * 0.38 - subLen * 0.24;
+        const scx2 = sx0 + sDirX * subLen * 0.76;
+        const scy2 = sy0 + sDirY * subLen * 0.72 - subLen * 0.06;
+
+        const subPts = this._sampleSplinePoints(sx0, sy0, scx1, scy1, scx2, scy2, sx1, sy1, 7, subLen * 0.015, rng);
+        const subIdx = this._addBranch({
           parentIdx: pIdx,
           attachT: subT,
-          angle: subAngle,
-          length: subLen,
-          startRadius: subOrigin.radius * 0.68,
-          endRadius: 1.0,
-          curveBend: side * 0.22,
           depth: 2,
+          restPts: subPts,
+          startRadius: subOrigin.radius * 0.64,
+          endRadius: 0.9,
           layerOrder: spec.layer,
-          twigCount: 0,
-          anchorCount: 3,
-          spreadRadius: spanW * 0.075,
+          rng,
         });
 
-        // Register evenly spaced weeping curtain attachment nodes along secondary arches
-        const strandsOnSub = 3;
+        for (let a = 0; a < 4; a++) {
+          this._addAnchor({
+            branchIdx: subIdx,
+            spineT: 0.25 + (a / 3) * 0.70,
+            offsetX: (rng() - 0.5) * spanW * 0.05,
+            offsetY: (rng() - 0.5) * spanW * 0.04,
+            depth: 2,
+            spreadRadius: spanW * 0.062,
+          });
+        }
+
+        // Attach curved-then-down weeping shoots along each secondary arch
+        const strandsOnSub = isHighCrestSub ? 2 : 3;
         for (let k = 0; k < strandsOnSub; k++) {
-          const wt = 0.28 + (k / (strandsOnSub - 1)) * 0.70;
-          weepRoots.push({ branchIdx: subIdx, attachT: wt, layerOrder: spec.layer });
+          const wt = strandsOnSub === 2 ? 0.48 + k * 0.46 : 0.32 + (k / (strandsOnSub - 1)) * 0.66;
+          weepRoots.push({
+            branchIdx: subIdx,
+            attachT: wt,
+            archSign: radialOutSign,
+            isUpperCanopy: isHighCrestSub,
+            layerOrder: spec.layer,
+          });
         }
       }
 
-      // Also attach 2 weeping strands near the outer tip of each primary bough
-      weepRoots.push({ branchIdx: pIdx, attachT: 0.78, layerOrder: spec.layer });
-      weepRoots.push({ branchIdx: pIdx, attachT: 0.96, layerOrder: spec.layer });
+      // Also attach 2 outer fountain weeping shoots near the curving tip of each primary bough
+      const primaryOutSign = x1 >= baseX ? 1 : spec.defaultSign;
+      weepRoots.push({ branchIdx: pIdx, attachT: 0.78, archSign: primaryOutSign, isUpperCanopy: spec.isTopDome, layerOrder: spec.layer });
+      weepRoots.push({ branchIdx: pIdx, attachT: 0.96, archSign: primaryOutSign, isUpperCanopy: false, layerOrder: spec.layer });
     }
 
-    // Build multi-segment pendulous weeping curtain strands hanging vertically downward
+    // Build C2-smooth curved-then-down weeping shoots:
+    // Each shoot emerges outward along an arch first, curves smoothly over an apex, and THEN drapes downward!
     const segCount = 5;
+    const subStepsPerSeg = 3;
+    const totalSteps = segCount * subStepsPerSeg;
+
     for (let w = 0; w < weepRoots.length; w++) {
       const root = weepRoots[w];
       const startPt = this._getPointOnBranchRest(root.branchIdx, root.attachT);
 
-      // Slightly part curtains right over the middle lower trunk so the furrowed trunk remains poetic & visible
-      const distFromTrunkCenter = Math.abs(startPt.x - baseX);
-      const centerMask = distFromTrunkCenter < spanW * 0.10 ? 0.68 : 1.0;
+      const tBefore = clamp(root.attachT - 0.06, 0, 1);
+      const tAfter = clamp(root.attachT + 0.06, 0, 1);
+      const pBefore = this._getPointOnBranchRest(root.branchIdx, tBefore);
+      const pAfter = this._getPointOnBranchRest(root.branchIdx, tAfter);
+      const parentTanX = pAfter.x - pBefore.x;
+      const parentTanY = pAfter.y - pBefore.y;
 
-      // Keep strand bottom well above ground shoreline (~0.625H)
-      const maxStrandDrop = Math.max(spanH * 0.18, (baseY - spanH * 0.13) - startPt.y);
-      const targetTotalLen = clamp(
-        spanH * (0.26 + rng() * 0.24) * centerMask,
-        spanH * 0.16,
-        maxStrandDrop
+      const distFromCenter = Math.abs(startPt.x - baseX);
+      const centerMask = distFromCenter < spanW * 0.08 ? 0.68 : 1.0;
+      const upperMask = root.isUpperCanopy ? 0.78 : 1.0;
+
+      let archSign = root.archSign;
+      if (distFromCenter > spanW * 0.06) {
+        archSign = startPt.x >= baseX ? 1 : -1;
+      } else if (Math.abs(parentTanX) > 1) {
+        archSign = parentTanX >= 0 ? 1 : -1;
+      }
+
+      // Keep strand tips gracefully suspended above the ground shoreline (~0.63H)
+      const maxVerticalDrop = Math.max(spanH * 0.18, (baseY - spanH * 0.11) - startPt.y);
+      const targetArcLen = clamp(
+        spanH * (0.29 + rng() * 0.25) * centerMask * upperMask,
+        spanH * 0.17,
+        maxVerticalDrop * 1.16
       );
+
+      const parentSlope = Math.atan2(parentTanY, Math.max(1, Math.abs(parentTanX)));
+      const launchElev = clamp(parentSlope * 0.45 + (-0.18 + rng() * 0.34), -0.28, 0.40);
+      const startAngle = archSign > 0 ? launchElev : Math.PI - launchElev;
+
+      const tipSweep = archSign * (0.03 + rng() * 0.08) + (rng() - 0.5) * 0.06;
+      const endAngle = Math.PI * 0.5 + tipSweep;
+      const bendPower = 0.72 + rng() * 0.26;
+
+      const curvePts = [{ x: startPt.x, y: startPt.y }];
+      const stepLen = targetArcLen / totalSteps;
+      let cx = startPt.x;
+      let cy = startPt.y;
+
+      for (let step = 1; step <= totalSteps; step++) {
+        const u = (step - 0.5) / totalSteps;
+        const progress = Math.pow(u, bendPower);
+        const whisper = Math.sin(u * Math.PI * 1.8 + w * 0.7) * 0.035 * u;
+        const theta = startAngle + (endAngle - startAngle) * progress + whisper;
+        cx += Math.cos(theta) * stepLen;
+        cy += Math.sin(theta) * stepLen;
+        curvePts.push({ x: cx, y: cy });
+      }
 
       let parentSegIdx = root.branchIdx;
       let parentAttachT = root.attachT;
-      let curX = startPt.x;
-      let curY = startPt.y;
-      const swayBias = (rng() - 0.5) * 0.11;
 
       for (let s = 0; s < segCount; s++) {
-        const segLen = targetTotalLen / segCount;
-        // Start curved gently out from branch, then hang straight down (~PI/2)
-        const segAngle = Math.PI * 0.5 + swayBias * (1 - s / segCount) + (rng() - 0.5) * 0.06;
-        const nx = curX + Math.cos(segAngle) * segLen;
-        const ny = curY + Math.sin(segAngle) * segLen;
-        const mx = (curX + nx) * 0.5 + (rng() - 0.5) * 2.5;
-        const my = (curY + ny) * 0.5;
-
-        const segPts = [
-          { x: curX, y: curY },
-          { x: mx, y: my },
-          { x: nx, y: ny },
-        ];
+        const baseStep = s * subStepsPerSeg;
+        const segPts = [];
+        for (let k = 0; k <= subStepsPerSeg; k++) {
+          segPts.push({ ...curvePts[baseStep + k] });
+        }
 
         const u0 = s / segCount;
         const u1 = (s + 1) / segCount;
@@ -835,27 +926,26 @@ export class ProceduralTree {
           attachT: parentAttachT,
           depth: 3,
           restPts: segPts,
-          startRadius: 1.45 * (1 - u0 * 0.65),
-          endRadius: Math.max(0.45, 1.45 * (1 - u1 * 0.72)),
+          startRadius: 1.50 * (1 - u0 * 0.64),
+          endRadius: Math.max(0.45, 1.50 * (1 - u1 * 0.72)),
           layerOrder: root.layerOrder === 0 ? 0 : 3,
           isWeep: true,
           isWeepRoot: s === 0,
           rng,
         });
 
-        // Attach slender lance-leaf anchors down every weeping segment
         this._addAnchor({
           branchIdx: segIdx,
-          spineT: 0.45,
-          offsetX: (rng() - 0.5) * 7,
+          spineT: 0.42,
+          offsetX: (rng() - 0.5) * 6.5,
           offsetY: (rng() - 0.5) * 5,
           depth: 3,
           spreadRadius: 9,
         });
         this._addAnchor({
           branchIdx: segIdx,
-          spineT: 0.92,
-          offsetX: (rng() - 0.5) * 7,
+          spineT: 0.90,
+          offsetX: (rng() - 0.5) * 6.5,
           offsetY: (rng() - 0.5) * 5,
           depth: 3,
           spreadRadius: 9,
@@ -863,8 +953,6 @@ export class ProceduralTree {
 
         parentSegIdx = segIdx;
         parentAttachT = 1.0;
-        curX = nx;
-        curY = ny;
       }
     }
   }
@@ -1065,8 +1153,8 @@ export class ProceduralTree {
         b.pts[0].y = parent.pts[i0].y + (parent.pts[i1].y - parent.pts[i0].y) * frac;
 
         if (b.isWeepRoot) {
-          // Gravity keeps weeping willow strands draped vertically downward while swinging from moving arch tip
-          baseAngleOffset = 0;
+          // Upper curved arch of weeping shoot flexes partially with parent bough while gravity drapes lower whip
+          baseAngleOffset = parent.cumAngle * 0.32;
         } else {
           // Non-weeping child branches (and chained weeping segments) inherit parent bend smoothly
           baseAngleOffset = parent.cumAngle * (0.55 + 0.45 * b.attachT);
