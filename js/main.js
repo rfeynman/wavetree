@@ -1,12 +1,18 @@
-// js/main.js — WaveTree main orchestrator: Retina canvas loop, gesture-to-physics coupling, & UI state
+// js/main.js — WaveTree main orchestrator: Leg-only wave physics, secret long-press Trunk Kick, & Stopwatch
 
 import { getSpecies } from './species.js';
 import { LandscapeScene } from './scene.js';
 import { ProceduralTree } from './tree.js';
 import { FoliageSystem } from './leaves.js';
 import { TreePuppy } from './dog.js';
+import { TrunkKickAnimator } from './kick.js';
 import { WaveGestureTracker } from './gesture.js';
 import { WaveTreeUI } from './ui.js';
+
+function randomKickSwingTarget() {
+  // Random integer in [9, 13] (around 11 swings)
+  return 9 + Math.floor(Math.random() * 5);
+}
 
 class WaveTreeApp {
   constructor() {
@@ -15,36 +21,45 @@ class WaveTreeApp {
     this.themeMeta = document.querySelector('meta[name="theme-color"]');
 
     this.activeSpeciesId = 'cherry';
-    this.limb = 'leg';
-    this.limbForce = 1.0; // Leg = 1.0 (100%), Arm = 0.5 (50%)
+    this.limbForce = 1.0; // Leg force only (1.0), force remains a function of swing amplitude & speed
 
     this.width = 0;
     this.height = 0;
     this.dpr = 1;
 
+    // Swing counter for unlocking the "Kick" button (~11 swings, random 9-13)
+    this.swingCount = 0;
+    this.nextKickTarget = randomKickSwingTarget();
+
+    // Top-middle stopwatch state
+    this.stopwatchElapsed = 0;
+    this.stopwatchRunning = false;
+    this.stopwatchStopped = false;
+
     this.scene = new LandscapeScene();
     this.tree = new ProceduralTree(this.activeSpeciesId);
     this.foliage = new FoliageSystem();
     this.dog = new TreePuppy(getSpecies(this.activeSpeciesId).dogBreed);
+    this.kick = new TrunkKickAnimator();
 
     this.ui = new WaveTreeUI({
       initialTree: this.activeSpeciesId,
-      initialLimb: this.limb,
       onTreeChange: (treeId) => this.setSpecies(treeId),
-      onLimbChange: (limb, force) => {
-        this.limb = limb;
-        this.limbForce = force;
-      },
       onReset: () => this.resetCurrentTree(),
+      onKickRelease: (heldSeconds) => this._handleKickRelease(heldSeconds),
     });
 
     this.gesture = new WaveGestureTracker(this.canvas, {
       onWaveStart: () => {
         this.ui.hideHint();
+        if (!this.stopwatchRunning && !this.stopwatchStopped) {
+          this.stopwatchRunning = true;
+        }
       },
       onWaveUpdate: (state) => {
         this.ui.updateWaveDisplay(state);
       },
+      onSwing: () => this._handleTreeSwing(),
     });
 
     this.lastFrameTime = performance.now();
@@ -57,6 +72,56 @@ class WaveTreeApp {
     this._initViewport();
     this._syncThemeColor(this.activeSpeciesId);
     this._startLoop();
+  }
+
+  _resetGameplayProgress() {
+    this.swingCount = 0;
+    this.nextKickTarget = randomKickSwingTarget();
+    this.stopwatchElapsed = 0;
+    this.stopwatchRunning = false;
+    this.stopwatchStopped = false;
+    this.kick.reset();
+    this.ui.setKickVisible(false);
+    this.ui.updateStopwatch(0, false);
+  }
+
+  _handleTreeSwing() {
+    if (!this.stopwatchRunning && !this.stopwatchStopped) {
+      this.stopwatchRunning = true;
+    }
+
+    const stats = this.foliage.getStats();
+    if (stats.attachedCount <= 0 || this.ui.isKickVisible || this.kick.active) {
+      return;
+    }
+
+    this.swingCount += 1;
+    if (this.swingCount >= this.nextKickTarget) {
+      this.ui.setKickVisible(true);
+    }
+  }
+
+  _handleKickRelease(heldSeconds) {
+    const stats = this.foliage.getStats();
+    this.swingCount = 0;
+    this.nextKickTarget = randomKickSwingTarget();
+
+    if (stats.attachedCount <= 0) {
+      return;
+    }
+
+    if (!this.stopwatchRunning && !this.stopwatchStopped) {
+      this.stopwatchRunning = true;
+    }
+
+    this.kick.trigger({
+      heldSeconds,
+      onImpact: (dropFraction, intensity) => {
+        const layout = this.scene.getLayout();
+        this.tree.triggerKickImpact(intensity);
+        this.foliage.triggerKickDrop(dropFraction, this.tree, layout);
+      },
+    });
   }
 
   _initViewport() {
@@ -107,6 +172,7 @@ class WaveTreeApp {
     this.tree.build(this.activeSpeciesId, layout);
     this.foliage.resize(width, height, dpr);
     this.foliage.initForTree(this.activeSpeciesId, this.tree, layout);
+    this._resetGameplayProgress();
   }
 
   _syncThemeColor(speciesId) {
@@ -127,12 +193,14 @@ class WaveTreeApp {
     this.foliage.initForTree(sp.id, this.tree, layout);
     this.dog.setBreed(sp.dogBreed);
     this.dog.reset();
+    this._resetGameplayProgress();
   }
 
   resetCurrentTree() {
     const layout = this.scene.getLayout();
     this.foliage.resetCanopy(this.tree, layout);
     this.dog.reset();
+    this._resetGameplayProgress();
   }
 
   _drawWaveRibbon(ctx, trailPoints) {
@@ -170,7 +238,6 @@ class WaveTreeApp {
       const dt = Math.min(0.045, Math.max(0.001, rawDt));
 
       const gestureState = this.gesture.update(dt);
-      this.ui.updateWaveDisplay(gestureState);
 
       const waveInput = {
         active: gestureState.active,
@@ -183,9 +250,27 @@ class WaveTreeApp {
 
       const layout = this.scene.getLayout();
       this.scene.update(dt);
+      this.kick.update(dt, this.tree, layout);
       this.tree.update(dt, waveInput);
       this.foliage.update(dt, this.tree, layout, waveInput);
       this.dog.update(dt, layout, this.foliage, gestureState);
+
+      const stats = this.foliage.getStats();
+      // Hide Kick icon automatically once all canopy leaves have detached
+      if (stats.attachedCount === 0 && this.ui.isKickVisible) {
+        this.ui.setKickVisible(false);
+      }
+
+      // Advance stopwatch until all leaves have dropped down onto the ground
+      if (this.stopwatchRunning && !this.stopwatchStopped) {
+        if (stats.attachedCount === 0 && stats.fallingCount === 0 && stats.landedCount > 0) {
+          this.stopwatchStopped = true;
+          this.stopwatchRunning = false;
+        } else {
+          this.stopwatchElapsed += dt;
+        }
+        this.ui.updateStopwatch(this.stopwatchElapsed, this.stopwatchStopped);
+      }
 
       const ctx = this.ctx;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -199,6 +284,7 @@ class WaveTreeApp {
       this.tree.drawTrunkAndBranches(ctx);
       this.foliage.drawCanopyFront(ctx);
       this.foliage.drawGroundLeavesFront(ctx);
+      this.kick.draw(ctx);
       this.dog.draw(ctx, this.foliage);
       this.foliage.drawFallingLeaves(ctx);
       this._drawWaveRibbon(ctx, this.gesture.getTrailPoints());

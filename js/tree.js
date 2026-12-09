@@ -38,6 +38,8 @@ export class ProceduralTree {
     this.smoothForce = 0;
     this.smoothDir = 0;
     this.smoothReversals = 0;
+    this.kickShock = 0;
+    this.kickIntensity = 0;
     this.shakeSummary = {
       energy: 0,
       tipDisplacement: 0,
@@ -55,6 +57,8 @@ export class ProceduralTree {
     this.smoothForce = 0;
     this.smoothDir = 0;
     this.smoothReversals = 0;
+    this.kickShock = 0;
+    this.kickIntensity = 0;
 
     const rng = createRng(SPECIES_SEEDS[this.speciesId] || 4107);
     const { width, height, treeBaseX, treeBaseY } = layout;
@@ -1096,14 +1100,41 @@ export class ProceduralTree {
     this._updateAnchorsAndSummary(safeDt);
   }
 
+  triggerKickImpact(intensity = 0.5) {
+    const clampedInt = clamp(intensity, 0, 1);
+    this.kickShock = 1.0;
+    this.kickIntensity = clampedInt;
+    const swingScale = this.species.physics.swingScale ?? 1.0;
+    const impulseBase = (2.1 + 1.5 * clampedInt) * swingScale;
+
+    for (let i = 0; i < this.branches.length; i++) {
+      const b = this.branches[i];
+      if (b.depth === 0) {
+        // Direct foot impact jolts the trunk rightward
+        b.omega += impulseBase * 0.72;
+      } else if (b.isWeep) {
+        b.omega += impulseBase * (0.85 + (i % 3) * 0.22) * (i % 2 === 0 ? 1 : -0.65);
+      } else {
+        const sign = i % 2 === 0 ? 1 : -0.75;
+        b.omega += impulseBase * (0.55 + b.depth * 0.28) * sign;
+      }
+    }
+  }
+
   _stepPhysics(dt) {
     const force = this.smoothForce;
     const dir = this.smoothDir;
     const rev = this.smoothReversals;
 
+    if (this.kickShock > 0.001) {
+      this.kickShock *= Math.exp(-3.4 * dt);
+      if (this.kickShock < 0.002) this.kickShock = 0;
+    }
+
     // Harmonic excitation frequency increases with waving speed & reversal tempo
     const shudderOmega = 10.5 + rev * 2.6 + force * 4.5;
     const swingScale = this.species.physics.swingScale ?? 1.0;
+    const kickEnv = this.kickShock * (1.0 + 0.65 * this.kickIntensity);
 
     for (let i = 0; i < this.branches.length; i++) {
       const b = this.branches[i];
@@ -1119,6 +1150,15 @@ export class ProceduralTree {
       const shudder =
         Math.sin(this.time * shudderOmega + b.phase * 1.9) * force * b.shudderSens * (2.8 + 0.9 * rev);
 
+      // Trunk-kick mechanical shockwave ringing through trunk and branches
+      const kickRinging =
+        kickEnv > 0
+          ? Math.sin(this.time * 27.5 + b.phase * 1.3 + b.depth * 0.9) *
+            kickEnv *
+            (b.depth === 0 ? 4.2 : 5.6 + b.depth * 2.2) *
+            swingScale
+          : 0;
+
       // Willow pendulous strands get extra horizontal inertial kick from parent sway
       let parentKick = 0;
       if (b.isWeep && b.parentIdx >= 0) {
@@ -1126,7 +1166,7 @@ export class ProceduralTree {
         parentKick = -p.omega * 0.55;
       }
 
-      const torque = (push + shudder) * b.torqueScale + idleBreeze + parentKick;
+      const torque = (push + shudder) * b.torqueScale + idleBreeze + parentKick + kickRinging;
 
       // Nonlinear soft-limit spring stiffness so high amplitudes look elastic, never broken
       const ratio = b.theta / b.maxTheta;

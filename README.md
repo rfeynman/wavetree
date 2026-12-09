@@ -30,20 +30,31 @@ Selected from the bottom pop-out tree chooser button:
 
 ## Physics & Minimalist Controls
 
-- **Limb Toggle (`Arm` | `Leg`)**:
-  - Clean minimalist labels without percentage text on screen.
-  - **Arm** applies `50%` of **Leg** force (`0.5` vs `1.0`).
+- **Leg-Only Swing Force & Top-Middle Stopwatch**:
+  - Uses full **Leg** force (`limbForce = 1.0`) coupled automatically to finger/mouse swing amplitude (`10%`, `20%`, `40%`, `60%`, `80%`) and speed (`Arm` mode and the `Arm / Leg` toggle UI have been removed).
+  - A minimalist **Stopwatch** (`00:00.0`) sits at the top middle of the screen, starts on the player's first swing, and **stops automatically** the instant all leaves/flowers have dropped down onto the ground.
+- **Secret Long-Press "Wind" Tornado (`js/kick.js`)**:
+  - After swinging the tree around **11 times** (randomized between **`9–13` swings**), a **"Wind"** button (with a curled wind-gust icon) appears at the bottom right.
+  - Clicking **"Wind"** sends an animated **swirling wind tornado** sweeping across the hillside through the tree, vibrates the trunk and branches, and drops **`20%–40%` of the remaining leaves**.
+  - Hidden discovery mechanic (no UI bar or hint): holding **"Wind"** from **`1 s` to `10 s`** scales the drop linearly from **`20%` to `40%`** of remaining leaves (capped at **`40%`** beyond `10 s`), and the **wind tornado size scales linearly with the leaf-drop percentage** (`sizeScale = dropFraction / 0.40` — `50%` smaller tornado at `20%` drop, scaling linearly up to `100%` full-tree-height tornado reaching the top of the crown at `40%` drop).
 - **Automatic Wave Amplitudes (`10%`, `20%`, `40%`, `60%`, `80%`)**:
   - Works automatically from finger/mouse swing excursion and speed (no manual percentage selector bar on screen).
   - Higher amplitude accelerates leaf drop speed and widens ground scatter range.
   - Shedding follows a long-tail decaying canopy curve ($0.019 + 0.981 \cdot R^{1.80}$, `minKeep = 0`, background clusters fading to `0`, `dropRateBase` `65–85`): drops abundantly at the beginning, slows down naturally, and takes **~80–100 seconds of energetic waving** to shake all 100% of leaves off down to bare branches.
 - **Center-Focused Foreground Leaf Carpet**:
-  - ~78% of fallen leaves/flowers cluster around and beneath the tree via a 4-sample bell curve, while the outer ~22% tapers smoothly to zero right before the screen edges (with a soft air cushion on kicked leaves) so leaves barely reach the edge and never pile up along borders.
+  - Measures the active tree's actual horizontal branch-edge ground projection (`[branchMinX, branchMaxX]`) and samples an **untruncated 2D Gaussian bell curve** (`sigma = min(drip / 1.2816, halfScreen / 2.52)` with no border inset or edge clamping) so **~80%** of fallen leaves cluster around the trunk up to the ground projection of the tree's branch edges, **~19%** tail off smoothly across the outer ground, and **~1%** naturally reaches all the way to the screen edges without any artificial margin or border pile-up.
+  - Uses a 2D perspective elliptical bell curve centered right on `(treeBaseX, treeBaseY)` so **~40%–45%** of fallen leaves blanket the hillside **behind and around the back of the trunk** (rendered behind the trunk base) while **~55%–60%** wrap seamlessly across the sides and front of the trunk with zero gap—embedding the trunk inside a natural 360° ring of fallen leaves.
+  - Progressive soft inward air cushions guide both falling leaves and dog-kicked leaves gently back from the borders so no leaves ever accumulate along the screen edges.
   - Fallen leaves match the active tree's canopy palette and scale larger and sharper (`~1.4x–1.7x`) in the front foreground.
 - **Tree-Matched Dog Finale (`js/dog.js`)**:
   - Once 100% of the tree's leaves/flowers have fallen and covered the ground, a `2x`-sized breed matched to the active tree (Cherry → White Poodle, Peach → Golden Retriever, Japanese Maple → Doge/Shiba Inu, Willow → Corgi, Ginkgo → Black & White Border Collie) runs in from outside the screen, bounds through the leaf carpet scuffing a trail and kicking clouds of leaves up along its trace, then sits front-and-center wagging its tail and making a happy smiling face at you.
 
 ## Recent Published Updates
+
+- Added the secret long-press **"Wind"** tornado mechanic (`js/kick.js`, `index.html`): unlocks after a random `9–13` swings (~11 swings) with a curled wind-gust **Wind** button, sweeps a swirling 3D wind tornado through the tree with trunk-to-crown vibration, drops `20%–40%` of remaining leaves based on an unhinted `1–10 s` hold (capped at `40%` beyond `10 s`), and scales tornado height & width strictly linearly with leaf-drop percentage (`sizeScale = dropFraction / 0.40`, from `50%` size at `20%` drop up to `100%` full-tree-height reaching `crownTopY` at `40%` drop).
+- Removed `Arm` force and the `Arm / Leg` HUD toggle so swinging always uses `Leg` force (`1.0`) as a function of wave amplitude and speed.
+- Added a top-middle **Stopwatch** (`#stopwatch`) that counts elapsed time on first swing and stops automatically once all leaves/flowers drop down to the ground.
+- Upgraded `js/leaves.js` & `js/dog.js` fallen leaf carpet to an untruncated, unclamped 2D Gaussian bell curve (`sigma = min(drip / 1.2816, halfScreen / 2.52)`) anchored horizontally to the active tree's branch-edge ground projection and vertically around `(treeBaseX, treeBaseY)` (~80% inside branch projection, ~40%–45% behind the trunk wrapping 360° around the trunk base, ~1% natural Gaussian tail reaching screen edges without truncation or border pile-up, plus a soft inward air cushion on dog-kicked leaves).
 
 - Added 5 tree-matched dog breeds in `js/dog.js` (`TreePuppy`): White Poodle for Cherry, Golden Retriever for Peach, Doge (Shiba Inu) for Japanese Maple, Corgi for Willow, and Black & White Border Collie for Ginkgo.
 - Reduced Willow branch swinging amplitude by `50%` (`swingScale: 0.50` in `js/species.js` and `js/tree.js`).

@@ -46,11 +46,10 @@ body,
   padding-top: calc(10px + env(safe-area-inset-top));
   padding-left: 12px;
   padding-right: 12px;
+  min-height: calc(44px + env(safe-area-inset-top));
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: flex-end;
   pointer-events: none;
 }
 
@@ -93,31 +92,99 @@ body,
   transform: scale(0.92);
 }
 
-.limb-btn {
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.2;
-  color: rgba(45, 42, 38, 0.74);
-  padding: 6px 13px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.2s ease;
+/* Top-middle minimalist stopwatch */
+.stopwatch-pill {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(42, 40, 37, 0.84);
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+  transition: background-color 0.28s ease, color 0.28s ease, box-shadow 0.28s ease;
 }
 
-.limb-btn.active {
+.stopwatch-pill .stopwatch-icon {
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.stopwatch-pill.stopped {
   background: rgba(42, 40, 37, 0.86);
   color: #faf8f5;
+  box-shadow: 0 6px 20px rgba(35, 32, 28, 0.16);
+}
+
+.stopwatch-pill.stopped .stopwatch-icon {
+  opacity: 0.92;
+}
+
+/* Kick button (appears after 9-13 swings; supports secret 1-10s hold without hinting) */
+.kick-btn {
+  position: fixed;
+  right: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  z-index: 21;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 46px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(60, 55, 48, 0.14);
+  background: rgba(252, 250, 246, 0.74);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 6px 22px rgba(35, 32, 28, 0.12);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #2b2926;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.kick-btn:hover {
+  background: rgba(252, 250, 246, 0.90);
+}
+
+.kick-btn.pressing,
+.kick-btn:active {
+  background: rgba(42, 40, 37, 0.88);
+  color: #faf8f5;
+  transform: scale(0.94);
+}
+
+.kick-btn.hidden {
+  opacity: 0;
+  transform: translateY(12px) scale(0.88);
+  pointer-events: none;
+  visibility: hidden;
 }
 
 @media (min-width: 520px) {
   #hud-top {
     padding-left: 18px;
     padding-right: 18px;
-    flex-wrap: nowrap;
   }
 }
 

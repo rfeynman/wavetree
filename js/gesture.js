@@ -15,10 +15,11 @@ export function snapAmplitudeTier(spanRatio) {
 }
 
 export class WaveGestureTracker {
-  constructor(canvas, { onWaveStart, onWaveUpdate } = {}) {
+  constructor(canvas, { onWaveStart, onWaveUpdate, onSwing } = {}) {
     this.canvas = canvas;
     this.onWaveStart = onWaveStart || null;
     this.onWaveUpdate = onWaveUpdate || null;
+    this.onSwing = onSwing || null;
 
     this.activePointerId = null;
     this.isPointerDown = false;
@@ -47,6 +48,9 @@ export class WaveGestureTracker {
     this.lastDirectionSign = 0;
     this.lastTrailPoint = null;
     this.waveStartedForPress = false;
+    this.swingAnchorX = 0;
+    this.swingAnchorY = 0;
+    this.countedInitialSwing = false;
 
     this._onPointerDown = this._handlePointerDown.bind(this);
     this._onPointerMove = this._handlePointerMove.bind(this);
@@ -87,6 +91,9 @@ export class WaveGestureTracker {
     this.reversals = [];
     this.lastSample = { x: e.clientX, y: e.clientY, t: now };
     this.lastDirectionSign = 0;
+    this.swingAnchorX = e.clientX;
+    this.swingAnchorY = e.clientY;
+    this.countedInitialSwing = false;
     this.lastTrailPoint = { x: e.clientX, y: e.clientY };
     this.trailPoints.push({
       x: e.clientX,
@@ -136,11 +143,24 @@ export class WaveGestureTracker {
       this.vx = this.vx * (1 - alpha) + instVx * alpha;
       this.vy = this.vy * (1 - alpha) + instVy * alpha;
 
-      // Track back-and-forth swing reversals for gentle resonance boost
+      // Track back-and-forth swing reversals & count distinct swings of the tree
+      const swingDist = Math.hypot(x - this.swingAnchorX, y - this.swingAnchorY);
+      if (!this.countedInitialSwing && swingDist >= 36) {
+        this.countedInitialSwing = true;
+        this.swingAnchorX = x;
+        this.swingAnchorY = y;
+        this.onSwing?.();
+      }
+
       if (Math.abs(this.vx) > 45) {
         const sign = this.vx > 0 ? 1 : -1;
         if (this.lastDirectionSign !== 0 && sign !== this.lastDirectionSign) {
           this.reversals.push(now);
+          if (this.countedInitialSwing && swingDist >= 28) {
+            this.swingAnchorX = x;
+            this.swingAnchorY = y;
+            this.onSwing?.();
+          }
         }
         this.lastDirectionSign = sign;
       }

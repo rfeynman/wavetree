@@ -14,11 +14,16 @@
 <body>
   <main id="app">
     <canvas id="scene-canvas" aria-label="Interactive minimalist tree and quiet lake"></canvas>
-    
+
     <header id="hud-top">
-      <div id="limb-toggle" class="glass-pill" role="group" aria-label="Force limb">
-        <button type="button" class="limb-btn" data-limb="arm" aria-pressed="false">Arm</button>
-        <button type="button" class="limb-btn active" data-limb="leg" aria-pressed="true">Leg</button>
+      <div id="stopwatch" class="glass-pill stopwatch-pill" aria-live="off" aria-label="Elapsed time">
+        <svg class="stopwatch-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="13" r="8"/>
+          <path d="M12 9v4l2.4 1.6"/>
+          <path d="M9.5 2h5"/>
+          <path d="M12 2v3"/>
+        </svg>
+        <span id="stopwatch-time">00:00.0</span>
       </div>
 
       <button type="button" id="reset-tree-btn" class="glass-icon-btn" aria-label="Regrow leaves" title="Regrow leaves">
@@ -29,6 +34,15 @@
     </header>
 
     <div id="wave-hint">Swing finger to wave the branches</div>
+
+    <button type="button" id="kick-btn" class="kick-btn hidden" aria-hidden="true" aria-label="Summon wind">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/>
+        <path d="M9.6 4.6A2 2 0 1 1 11 8H2"/>
+        <path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>
+      </svg>
+      <span>Wind</span>
+    </button>
 
     <nav id="tree-picker" aria-label="Tree species selector">
       <div id="tree-popout" role="menu" aria-hidden="true">

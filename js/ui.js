@@ -1,54 +1,96 @@
 export class WaveTreeUI {
   constructor({
     initialTree = 'cherry',
-    initialLimb = 'leg',
     onTreeChange,
-    onLimbChange,
     onReset,
+    onKickRelease,
   } = {}) {
     this.onTreeChange = onTreeChange || null;
-    this.onLimbChange = onLimbChange || null;
     this.onReset = onReset || null;
+    this.onKickRelease = onKickRelease || null;
 
-    this.limbToggle = document.getElementById('limb-toggle');
+    this.stopwatchEl = document.getElementById('stopwatch');
+    this.stopwatchTimeEl = document.getElementById('stopwatch-time');
     this.resetTreeBtn = document.getElementById('reset-tree-btn');
     this.waveHint = document.getElementById('wave-hint');
+    this.kickBtn = document.getElementById('kick-btn');
     this.treePicker = document.getElementById('tree-picker');
     this.treePopout = document.getElementById('tree-popout');
     this.treeChooserBtn = document.getElementById('tree-chooser-btn');
     this.activeTreeDot = document.getElementById('active-tree-dot');
 
-    this.limbBtns = this.limbToggle
-      ? Array.from(this.limbToggle.querySelectorAll('.limb-btn[data-limb]'))
-      : [];
     this.treeChoiceBtns = this.treePopout
       ? Array.from(this.treePopout.querySelectorAll('.tree-choice[data-tree]'))
       : [];
 
-    this.activeLimb = initialLimb;
     this.activeTree = initialTree;
     this.isPopoutOpen = false;
+    this.isKickVisible = false;
+    this.kickPressStartMs = null;
+    this.kickPointerId = null;
+    this._lastRenderedTimeStr = '';
 
-    this._applyLimbUI(this.activeLimb);
     this._applyTreeUI(this.activeTree);
+    this.setKickVisible(false);
+    this.updateStopwatch(0, false);
     this._bindEvents();
   }
 
   _bindEvents() {
-    for (const btn of this.limbBtns) {
-      btn.addEventListener('click', () => {
-        const limb = btn.dataset.limb === 'arm' ? 'arm' : 'leg';
-        this.activeLimb = limb;
-        this._applyLimbUI(limb);
-        const force = limb === 'arm' ? 0.5 : 1.0;
-        this.onLimbChange?.(limb, force);
-      });
-    }
-
     if (this.resetTreeBtn) {
       this.resetTreeBtn.addEventListener('click', () => {
         this.onReset?.();
       });
+    }
+
+    if (this.kickBtn) {
+      this._onKickDown = (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this.isKickVisible) return;
+
+        this.kickPressStartMs = performance.now();
+        this.kickPointerId = e.pointerId ?? null;
+        this.kickBtn.classList.add('pressing');
+        try {
+          if (e.pointerId !== undefined) {
+            this.kickBtn.setPointerCapture?.(e.pointerId);
+          }
+        } catch (_) {}
+      };
+
+      this._onKickUp = (e) => {
+        if (this.kickPressStartMs === null) return;
+        if (
+          this.kickPointerId !== null &&
+          e.pointerId !== undefined &&
+          e.pointerId !== this.kickPointerId
+        ) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+
+        const heldSec = Math.max(0, (performance.now() - this.kickPressStartMs) / 1000);
+        const pid = this.kickPointerId;
+        this.kickPressStartMs = null;
+        this.kickPointerId = null;
+        this.kickBtn.classList.remove('pressing');
+        try {
+          if (pid !== null && this.kickBtn.hasPointerCapture?.(pid)) {
+            this.kickBtn.releasePointerCapture(pid);
+          }
+        } catch (_) {}
+
+        this.setKickVisible(false);
+        this.onKickRelease?.(heldSec);
+      };
+
+      this.kickBtn.addEventListener('pointerdown', this._onKickDown);
+      this.kickBtn.addEventListener('pointerup', this._onKickUp);
+      this.kickBtn.addEventListener('pointercancel', this._onKickUp);
+      this.kickBtn.addEventListener('contextmenu', (e) => e.preventDefault());
     }
 
     if (this.treeChooserBtn) {
@@ -79,14 +121,6 @@ export class WaveTreeUI {
     document.addEventListener('pointerdown', this._onDocumentPointerDown);
   }
 
-  _applyLimbUI(limb) {
-    for (const btn of this.limbBtns) {
-      const isSelected = btn.dataset.limb === limb;
-      btn.classList.toggle('active', isSelected);
-      btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-    }
-  }
-
   _applyTreeUI(treeId) {
     for (const btn of this.treeChoiceBtns) {
       btn.classList.toggle('active', btn.dataset.tree === treeId);
@@ -107,9 +141,41 @@ export class WaveTreeUI {
     }
   }
 
-  updateWaveDisplay() {
-    // Amplitude runs purely in automatic detection mode without HUD bar clutter
+  setKickVisible(visible) {
+    this.isKickVisible = Boolean(visible);
+    if (!this.isKickVisible) {
+      this.kickPressStartMs = null;
+      this.kickPointerId = null;
+    }
+    if (this.kickBtn) {
+      this.kickBtn.classList.toggle('hidden', !this.isKickVisible);
+      this.kickBtn.classList.remove('pressing');
+      this.kickBtn.setAttribute('aria-hidden', this.isKickVisible ? 'false' : 'true');
+    }
   }
+
+  updateStopwatch(elapsedSec, stopped = false) {
+    const safe = Math.max(0, elapsedSec || 0);
+    const totalTenths = Math.floor(safe * 10);
+    const tenths = totalTenths % 10;
+    const totalSeconds = Math.floor(totalTenths / 10);
+    const secs = totalSeconds % 60;
+    const mins = Math.floor(totalSeconds / 60);
+
+    const mm = mins < 10 ? `0${mins}` : `${mins}`;
+    const ss = secs < 10 ? `0${secs}` : `${secs}`;
+    const formatted = `${mm}:${ss}.${tenths}`;
+
+    if (this.stopwatchTimeEl && formatted !== this._lastRenderedTimeStr) {
+      this._lastRenderedTimeStr = formatted;
+      this.stopwatchTimeEl.textContent = formatted;
+    }
+    if (this.stopwatchEl) {
+      this.stopwatchEl.classList.toggle('stopped', Boolean(stopped));
+    }
+  }
+
+  updateWaveDisplay() {}
 
   hideHint() {
     if (this.waveHint) {

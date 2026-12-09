@@ -16,6 +16,7 @@ MODULE_ORDER = [
     "tree",
     "leaves",
     "dog",
+    "kick",
     "gesture",
     "ui",
     "main",

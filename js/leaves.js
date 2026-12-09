@@ -604,12 +604,18 @@ export class FoliageSystem {
     this.attachedCount = 0;
     this.landedCount = 0;
     this.dropAccumulator = 0;
+    this.pendingKickDrops = 0;
+    this.kickDropRate = 0;
     this.idleTimer = 0;
     this.time = 0;
 
     this.regrowScale = 1;
     this.isFadingGround = false;
     this.groundFadeAlpha = 1;
+
+    // Ground projection of leftmost & rightmost tree branch edges
+    this.branchMinX = 0;
+    this.branchMaxX = 0;
   }
 
   _getAtlas(speciesId) {
@@ -685,6 +691,8 @@ export class FoliageSystem {
     this._clearGroundLayers();
     this.fallingLeaves = [];
     this.dropAccumulator = 0;
+    this.pendingKickDrops = 0;
+    this.kickDropRate = 0;
     this.idleTimer = 0;
     this.regrowScale = 1;
 
@@ -707,6 +715,8 @@ export class FoliageSystem {
 
     this.fallingLeaves = [];
     this.dropAccumulator = 0;
+    this.pendingKickDrops = 0;
+    this.kickDropRate = 0;
     this.idleTimer = 0;
     this.regrowScale = 0.16;
 
@@ -723,6 +733,28 @@ export class FoliageSystem {
       this.attachedCount = 0;
       return;
     }
+
+    // Measure exact horizontal projection of the tree's branch edges onto the ground
+    let bMinX = Infinity;
+    let bMaxX = -Infinity;
+    if (tree?.branches?.length) {
+      for (let i = 0; i < tree.branches.length; i++) {
+        const pts = tree.branches[i].restPts || tree.branches[i].pts || [];
+        for (let j = 0; j < pts.length; j++) {
+          const bx = pts[j].x;
+          if (bx < bMinX) bMinX = bx;
+          if (bx > bMaxX) bMaxX = bx;
+        }
+      }
+    }
+    if (!Number.isFinite(bMinX) || !Number.isFinite(bMaxX)) {
+      for (let i = 0; i < anchors.length; i++) {
+        if (anchors[i].x < bMinX) bMinX = anchors[i].x;
+        if (anchors[i].x > bMaxX) bMaxX = anchors[i].x;
+      }
+    }
+    this.branchMinX = Number.isFinite(bMinX) ? bMinX : this.width * 0.28;
+    this.branchMaxX = Number.isFinite(bMaxX) ? bMaxX : this.width * 0.72;
 
     const sp = this.species;
     const rng = createRng(3319 + sp.id.length * 409);
@@ -873,7 +905,24 @@ export class FoliageSystem {
       leaf.worldAngle = leaf.restAngle + deltaA + flutter;
     }
 
-    // 2. Decaying Detachment Rate: burst at beginning, slows down as R decreases, and drops 100% to bare branches
+    // 2. Trunk-Kick Shockwave Leaf Cascade (drops 20%-40% of rest of leaves over ~0.24s)
+    if (this.pendingKickDrops > 0 && this.attachedCount > 0 && anchors.length > 0 && layout) {
+      const want = Math.min(
+        this.pendingKickDrops,
+        Math.max(1, Math.round(this.kickDropRate * safeDt))
+      );
+      for (let k = 0; k < want; k++) {
+        if (this.attachedCount <= 0) break;
+        const gustDir = (Math.random() - 0.42) * 0.9;
+        this._detachBestCandidate(anchors, layout, 0.58, 1.0, gustDir);
+        this.pendingKickDrops--;
+      }
+      if (this.attachedCount <= 0) {
+        this.pendingKickDrops = 0;
+      }
+    }
+
+    // 3. Decaying Detachment Rate: burst at beginning, slows down as R decreases, and drops 100% to bare branches
     const minKeep = 0;
     const remainingRatio = this.attachedCount / Math.max(1, this.initialCount);
 
@@ -904,6 +953,31 @@ export class FoliageSystem {
 
     // 3. Simulate falling aerodynamic flutter, 3D tumble, perspective scaling & ground landing
     this._updateFallingLeaves(safeDt, layout);
+  }
+
+  triggerKickDrop(fraction, tree, layout) {
+    const clampedFrac = clamp(fraction, 0.20, 0.40);
+    const availableRest = Math.max(0, this.attachedCount - this.pendingKickDrops);
+    if (availableRest <= 0) return 0;
+
+    const dropTotal = Math.min(
+      availableRest,
+      Math.max(1, Math.round(availableRest * clampedFrac))
+    );
+
+    const anchors = tree ? tree.getCanopyAnchors() : [];
+    const instantBurst = Math.min(dropTotal, Math.max(1, Math.round(dropTotal * 0.35)));
+    if (anchors.length > 0 && layout) {
+      for (let i = 0; i < instantBurst; i++) {
+        if (this.attachedCount <= 0) break;
+        this._detachBestCandidate(anchors, layout, 0.62, 1.0, (Math.random() - 0.42) * 0.9);
+      }
+    }
+
+    const remainder = dropTotal - instantBurst;
+    this.pendingKickDrops += remainder;
+    this.kickDropRate = Math.max(40, this.pendingKickDrops / 0.24);
+    return dropTotal;
   }
 
   _detachBestCandidate(anchors, layout, dropAmp, limbForce, directionX) {
@@ -945,69 +1019,82 @@ export class FoliageSystem {
     const a = anchors[bestLeaf.anchorIdx];
     const sp = this.species;
 
-    // Center-focused natural distribution with smooth bell-tapered tails (zero edge pileup!):
-    // ~78% clusters richly in the center area around & beneath the tree;
-    // ~22% tapers smoothly outward so the very rarest outer leaf barely reaches near the screen edge.
-    const outerProb = 0.16 + 0.10 * dropAmp;
-    const isOuterScatter = Math.random() < outerProb;
+    // Untruncated 2D Gaussian bell-curve landing around the trunk (zero border cutoff, zero edge clamping):
+    // ~80% clusters naturally around the trunk inside the tree's branch-edge ground projection,
+    // ~19% tails off smoothly across the outer ground, and ~1% naturally reaches right to the screen edge!
+    const baseX = layout.treeBaseX;
+    const halfScreen = Math.max(40, baseX);
 
-    let z;
-    let targetX;
+    const rawLeftSpan = this.branchMinX > 0 ? Math.max(28, baseX - this.branchMinX) : layout.width * 0.24;
+    const rawRightSpan = this.branchMaxX > 0 ? Math.max(28, this.branchMaxX - baseX) : layout.width * 0.24;
+    const leftDrip = Math.min(rawLeftSpan * 0.88, halfScreen * 0.54);
+    const rightDrip = Math.min(rawRightSpan * 0.88, halfScreen * 0.54);
+    const maxDrip = Math.max(leftDrip, rightDrip);
 
-    if (!isOuterScatter) {
-      // 4-sample Irwin-Hall bell curve in [-0.5, 0.5] strongly peaked at 0 around the tree center
-      const uBell4 =
-        (Math.random() + Math.random() + Math.random() + Math.random()) * 0.25 - 0.5;
-      const coreHalfSpan = layout.width * (0.16 + 0.14 * dropAmp);
-      const coreCenter = layout.treeBaseX * 0.80 + bestLeaf.worldX * 0.20;
-      const gentleGust = directionX * layout.width * 0.032 * dropAmp * limbForce;
-      targetX = coreCenter + gentleGust + uBell4 * 2.0 * coreHalfSpan;
+    const leafRatio = clamp((bestLeaf.worldX - baseX) / maxDrip, -1, 1);
 
-      // Depth concentrated around & just in front of the tree knoll (z in [0.04, 0.54])
-      const rDepth = Math.random();
-      if (rDepth < 0.18) {
-        z = (rDepth / 0.18) * 0.12;
+    // Pure Box-Muller Gaussian N(0, 1) — no 18px inset, no rejection truncation, no edge clamp!
+    const u1 = Math.max(1e-7, Math.random());
+    const u2 = Math.random();
+    const zNorm = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+    const ampSpread = 0.84 + 0.16 * clamp(dropAmp / 0.8, 0, 1);
+    const side = zNorm >= 0 ? 1 : -1;
+    const drip = side > 0 ? rightDrip : leftDrip;
+    const sideHalfScreen = side > 0 ? layout.width - baseX : baseX;
+
+    // sigma = min(drip / 1.2816, sideHalfScreen / 2.52):
+    // -> ~80%-82% within [-drip, +drip] AND P(|Z| >= 2.52) ≈ 1.1% naturally reaching the screen edge!
+    const sigma = Math.min(drip / 1.28155, sideHalfScreen / 2.52) * ampSpread;
+    const meanShift =
+      0.08 * leafRatio * drip +
+      0.06 * directionX * dropAmp * limbForce * drip;
+    const targetX = baseX + meanShift + zNorm * sigma;
+    const distRatio = clamp(Math.abs(targetX - baseX) / Math.max(1, drip), 0, 2.5);
+
+    // 2D perspective elliptical bell-curve depth around the trunk (treeBaseY):
+    // ~40%-45% covers the hillside BEHIND the trunk (stopping only at the lakeside shoreline),
+    // and ~55%-60% wraps across the front of the trunk with a natural ~1% Gaussian tail reaching the bottom screen edge!
+    const clampedShoreX = clamp(targetX, 0, layout.width);
+    const shoreY = computeGroundSurfaceY(clampedShoreX, layout) + 5.5;
+    const maxGroundY = layout.height;
+    const backAvailY = Math.max(5, layout.treeBaseY - shoreY);
+    const frontAvailY = Math.max(40, maxGroundY - layout.treeBaseY);
+
+    const ellipseScale = Math.sqrt(Math.max(0.30, 1 - 0.44 * Math.min(1.3, distRatio * distRatio)));
+    const frontDripY =
+      Math.min(frontAvailY * 0.50, Math.max(54, backAvailY * 2.15)) *
+      (0.66 + 0.34 * ellipseScale);
+
+    let landingY = layout.treeBaseY;
+    for (let yAttempt = 0; yAttempt < 10; yAttempt++) {
+      const v1 = Math.max(1e-7, Math.random());
+      const v2 = Math.random();
+      const zY = Math.sqrt(-2.0 * Math.log(v1)) * Math.cos(2.0 * Math.PI * v2) + 0.12;
+
+      if (zY < 0) {
+        // Behind the trunk: feather smoothly only at the lakeside shoreline so leaves don't land in the lake water
+        const backSigma = backAvailY * 0.64 * ellipseScale;
+        const dy = Math.abs(zY) * backSigma;
+        if (dy <= backAvailY) {
+          const rBack = dy / backAvailY;
+          if (yAttempt === 9 || Math.random() <= 1 - Math.pow(rBack, 3.2)) {
+            landingY = layout.treeBaseY - dy;
+            break;
+          }
+        }
       } else {
-        z = 0.12 + Math.pow((rDepth - 0.18) / 0.82, 1.55) * 0.44;
+        // In front of the trunk: pure untruncated Gaussian tail (~1% reaches bottom screen edge naturally)
+        const frontSigma = Math.min(frontDripY / 1.05, frontAvailY / 2.48);
+        landingY = layout.treeBaseY + zY * frontSigma;
+        break;
       }
-    } else {
-      // 3-sample bell-tapered outer skirt: density decays smoothly to 0 right before the screen edge!
-      const uBell3 = (Math.random() + Math.random() + Math.random()) / 3 - 0.5;
-      const outerHalfSpan = layout.width * (0.27 + 0.17 * dropAmp);
-      const releaseCenter = layout.treeBaseX * 0.84 + bestLeaf.worldX * 0.16;
-      const gustBias = directionX * layout.width * (0.032 + 0.042 * dropAmp * limbForce);
-      targetX = releaseCenter + gustBias + uBell3 * 2.0 * outerHalfSpan;
-
-      // Smooth center-foreground depth taper (avoids bottom-edge clumping too)
-      const uDepth = (Math.random() + Math.random()) * 0.5;
-      z = 0.16 + Math.pow(uDepth, 1.12) * 0.78;
     }
 
-    // Soft safety margin without hard-wall clipping spikes
-    const softPadX = Math.max(18, layout.width * 0.035);
-    if (targetX < softPadX) {
-      targetX = softPadX + Math.random() * layout.width * 0.06;
-    } else if (targetX > layout.width - softPadX) {
-      targetX = layout.width - softPadX - Math.random() * layout.width * 0.06;
-    }
+    // Continuous perspective depth z in [0, 1] from back hillside crest (0) across trunk (~0.18) to close foreground (1)
+    const z = clamp((landingY - shoreY) / Math.max(24, maxGroundY - shoreY), 0, 1);
 
-    // Strictly clamp landingY to ground surface (never inside distant lake or piled on bottom pixel)
-    const shoreY = computeGroundSurfaceY(targetX, layout) + 5;
-    const maxGroundY = layout.height - 22;
-    let landingY;
-    if (z < 0.12) {
-      // Behind tree trunk base
-      const uBack = z / 0.12;
-      landingY = shoreY + uBack * Math.max(4, layout.treeBaseY - 2 - shoreY);
-    } else {
-      // In front of tree trunk base down to foreground bottom edge
-      const uFront = (z - 0.12) / 0.88;
-      const frontStart = Math.max(shoreY + 2, layout.treeBaseY + 2);
-      landingY = frontStart + Math.pow(uFront, 0.88) * Math.max(8, maxGroundY - frontStart);
-    }
-
-    // Target scale on ground: front leaves (z -> 1) are ~1.4x-1.68x larger & crisper than tree leaves
-    const targetGroundScale = sp.physics.baseScale * (1.06 + 0.64 * z);
+    // Target scale on ground: continuous across trunk, scaling up to ~1.55x-1.70x larger & crisper in close foreground
+    const targetGroundScale = sp.physics.baseScale * (0.94 + 0.76 * z);
 
     // Higher amplitude increases downward terminal drop velocity
     const vyTarget =
@@ -1066,13 +1153,13 @@ export class FoliageSystem {
         p.vy += 490 * dt;
         p.flutterPhase += p.flutterFreq * 1.45 * dt;
         const flutterPush = Math.sin(p.flutterPhase) * p.flutterAmp * 0.85;
-        p.vx *= Math.exp(-2.1 * dt);
-        // Gentle inward air cushion near screen edges so kicked leaves never pile up at the border
-        const edgeCushion = Math.max(28, layout.width * 0.07);
+        p.vx *= Math.exp(-2.2 * dt);
+        // Soft inward air cushion near screen edges on dog-kicked leaves (no hard border wall)
+        const edgeCushion = Math.max(32, layout.width * 0.085);
         if (p.x < edgeCushion) {
-          p.vx += (edgeCushion - p.x) * 9.5 * dt;
+          p.vx += (edgeCushion - p.x) * 8.5 * dt;
         } else if (p.x > layout.width - edgeCushion) {
-          p.vx -= (p.x - (layout.width - edgeCushion)) * 9.5 * dt;
+          p.vx -= (p.x - (layout.width - edgeCushion)) * 8.5 * dt;
         }
         p.x += (p.vx + flutterPush) * dt;
         p.y += p.vy * dt;
@@ -1086,11 +1173,8 @@ export class FoliageSystem {
         p.tumblePhase += p.tumbleSpeed * dt;
 
         if (p.vy > 0 && p.y >= p.landingY) {
-          let finalX = p.x;
-          const minPad = Math.max(16, layout.width * 0.03);
-          if (finalX < minPad) finalX = minPad + Math.random() * 24;
-          else if (finalX > layout.width - minPad) finalX = layout.width - minPad - Math.random() * 24;
-          this._stampGroundLeaf(finalX, p.landingY, p, layout);
+          // Stamp directly at natural landing position (no border clamping wall!)
+          this._stampGroundLeaf(p.x, p.landingY, p, layout);
           this.fallingLeaves.splice(i, 1);
         }
         continue;
@@ -1102,14 +1186,15 @@ export class FoliageSystem {
       const totalFall = Math.max(24, p.landingY - p.startY);
       const tFlight = clamp((p.y - p.startY) / totalFall, 0, 1);
 
-      // Guide smoothly toward target ground X while tapering flutter down to 0 before landing
-      const remT = Math.max(0.08, (p.landingY - p.y) / Math.max(35, p.vy));
+      // Guide smoothly toward untruncated Gaussian targetX while tapering flutter to 0 before landing
+      const remT = Math.max(0.07, (p.landingY - p.y) / Math.max(35, p.vy));
       const desiredVx = (p.targetX - p.x) / remT;
       p.flutterPhase += p.flutterFreq * dt;
-      const flutterVx = Math.sin(p.flutterPhase) * p.flutterAmp * (1 - tFlight * 0.90);
+      const flutterDecay = Math.pow(1 - tFlight, 1.35);
+      const flutterVx = Math.sin(p.flutterPhase) * p.flutterAmp * flutterDecay;
       const targetVx = desiredVx + flutterVx;
 
-      p.vx += (targetVx - p.vx) * (1 - Math.exp(-5.6 * dt));
+      p.vx += (targetVx - p.vx) * (1 - Math.exp(-6.2 * dt));
 
       p.x += p.vx * dt;
       p.y += p.vy * dt;
@@ -1122,10 +1207,8 @@ export class FoliageSystem {
       p.tumblePhase += p.tumbleSpeed * dt;
 
       if (p.y >= p.landingY) {
-        let finalX = p.x * 0.20 + p.targetX * 0.80;
-        const minPad = Math.max(16, layout.width * 0.03);
-        if (finalX < minPad) finalX = minPad + Math.random() * 22;
-        else if (finalX > layout.width - minPad) finalX = layout.width - minPad - Math.random() * 22;
+        // Stamp directly at natural Gaussian landing coordinate (no 18px border cutoff or edge clamp!)
+        const finalX = p.x * 0.12 + p.targetX * 0.88;
         this._stampGroundLeaf(finalX, p.landingY, p, layout);
         this.fallingLeaves.splice(i, 1);
       }
@@ -1136,8 +1219,10 @@ export class FoliageSystem {
     if (!this.atlas || !layout || this.landedCount <= 0) return;
 
     const sp = this.species;
+    const edgeZone = Math.max(44, layout.width * 0.115);
+    const minKickX = Math.max(24, layout.width * 0.05);
     const shoreY = computeGroundSurfaceY(clamp(x, 0, layout.width), layout) + 5;
-    const maxGroundY = layout.height - 12;
+    const maxGroundY = layout.height - 24;
     const frontSpan = Math.max(16, maxGroundY - layout.treeBaseY);
 
     // Softly part/scuff the settled leaf carpet along the puppy's paw strike so his trace shows!
@@ -1164,10 +1249,14 @@ export class FoliageSystem {
     }
 
     for (let i = 0; i < count; i++) {
-      const spawnX = clamp(x + (Math.random() - 0.5) * 24, 12, layout.width - 12);
-      const spawnY = clamp(y + (Math.random() - 0.5) * 10, shoreY + 2, maxGroundY);
-      const landY = clamp(spawnY + (Math.random() - 0.42) * 32, shoreY + 2, maxGroundY);
-      const z = clamp(0.14 + ((landY - layout.treeBaseY) / frontSpan) * 0.84, 0.08, 0.98);
+      const spawnX = clamp(x + (Math.random() - 0.5) * 24, minKickX, layout.width - minKickX);
+      const spawnY = clamp(y + (Math.random() - 0.5) * 10, shoreY + 2, maxGroundY - 6);
+      const rawLandY = spawnY + (Math.random() - 0.46) * 30;
+      const landY =
+        rawLandY > maxGroundY
+          ? maxGroundY - Math.random() * 18
+          : Math.max(shoreY + 2, rawLandY);
+      const z = clamp(0.14 + ((landY - layout.treeBaseY) / frontSpan) * 0.84, 0.08, 0.96);
       const groundScale = sp.physics.baseScale * (1.06 + 0.64 * z);
 
       const spawnSinglePetal = sp.hasSinglePetals && Math.random() < sp.singlePetalRatio * 1.1;
@@ -1175,10 +1264,18 @@ export class FoliageSystem {
         ? Math.floor(Math.random() * this.atlas.singlePetals.length)
         : Math.floor(Math.random() * this.atlas.sprites.length);
 
-      // Spray upward and backward/sideways behind the kicking paws
+      // Spray upward and sideways/backward, with soft inward air-cushion bias when near either screen edge
+      let inwardBiasVx = 0;
+      if (spawnX < edgeZone * 1.35) {
+        inwardBiasVx = ((edgeZone * 1.35 - spawnX) / (edgeZone * 1.35)) * 135;
+      } else if (spawnX > layout.width - edgeZone * 1.35) {
+        inwardBiasVx = -((spawnX - (layout.width - edgeZone * 1.35)) / (edgeZone * 1.35)) * 135;
+      }
+
       const kickVx =
-        -runnerVx * (0.22 + Math.random() * 0.44) +
-        (Math.random() - 0.5) * 215;
+        -runnerVx * (0.20 + Math.random() * 0.36) +
+        (Math.random() - 0.5) * 195 +
+        inwardBiasVx;
       const kickVy = -(155 + Math.random() * 185);
 
       this.fallingLeaves.push({
@@ -1221,11 +1318,11 @@ export class FoliageSystem {
     }
 
     let bucket = 1;
-    if (y <= layout.treeBaseY + 2) {
-      bucket = 0; // behind trunk base
-    } else if (p.z < 0.38) {
-      bucket = 1; // mid-back
-    } else if (p.z < 0.68) {
+    if (y <= layout.treeBaseY + 1.2) {
+      bucket = 0; // behind trunk base (drawn before trunk so trunk stands inside the 360-degree leaf carpet)
+    } else if (p.z < 0.42) {
+      bucket = 1; // mid-back (wraps directly over front root toe)
+    } else if (p.z < 0.70) {
       bucket = 2; // mid-front
     } else {
       bucket = 3; // foreground largest sharpest leaves

@@ -189,9 +189,10 @@ export class TreePuppy {
       this.stridePhase += safeDt * (10.5 + Math.min(8, speed * 0.028)) * strideBoost;
 
       this.kickCooldown -= safeDt;
-      if (this.kickCooldown <= 0 && this.x > -20 && this.x < layout.width + 20) {
+      const pawX = this.x - this.facing * 11 * this.scale;
+      const kickMargin = Math.max(36, layout.width * 0.09);
+      if (this.kickCooldown <= 0 && pawX > kickMargin && pawX < layout.width - kickMargin) {
         this.kickCooldown = 0.068;
-        const pawX = this.x - this.facing * 11 * this.scale;
         const pawY = this.y + 4 * this.scale;
         foliage.kickLeavesAt(pawX, pawY, this.vx, 8, layout);
       }
