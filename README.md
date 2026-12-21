@@ -51,6 +51,8 @@ Selected from the bottom pop-out tree chooser button:
 
 ## Recent Published Updates
 
+- Added `<meta name="description" content="A lovely little game for when you're bored — swipe to shake branches, summon a wind, blanket the ground in blossoms, and meet a happy puppy.">` (along with Open Graph & canonical tags in `index.html` and `description` in `manifest.json`) and marked HUD UI controls (`#stopwatch`, `#wave-hint`, `Wind`, `#tree-popout`) with `data-nosnippet` so Google Search displays the custom description instead of scraping button labels.
+
 - Added Google Search Console site ownership verification file (`googlea3b2da7159d02bfb.html`) at `https://wave-tree.pages.dev/googlea3b2da7159d02bfb.html` (kept permanently in the repository and Pages manifest so ownership stays verified).
 - Added the secret long-press **"Wind"** tornado mechanic (`js/kick.js`, `index.html`): unlocks after a random `9–13` swings (~11 swings) with a curled wind-gust **Wind** button, sweeps a swirling 3D wind tornado through the tree with trunk-to-crown vibration, drops `20%–40%` of remaining leaves based on an unhinted `1–10 s` hold (capped at `40%` beyond `10 s`), and scales tornado height & width strictly linearly with leaf-drop percentage (`sizeScale = dropFraction / 0.40`, from `50%` size at `20%` drop up to `100%` full-tree-height reaching `crownTopY` at `40%` drop).
 - Removed `Arm` force and the `Arm / Leg` HUD toggle so swinging always uses `Leg` force (`1.0`) as a function of wave amplitude and speed.

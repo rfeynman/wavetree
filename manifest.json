@@ -1,6 +1,7 @@
 {
   "name": "WaveTree",
   "short_name": "WaveTree",
+  "description": "A lovely little game for when you're bored — swipe to shake branches, summon a wind, blanket the ground in blossoms, and meet a happy puppy.",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait",
