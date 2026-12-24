@@ -1,6 +1,6 @@
 // js/tree.js — Realistic procedural 5-species botanical tree skeleton & harmonic spring-damper physics
 
-import { getSpecies } from './species.js';
+import { getSpecies, computeResonanceResponse } from './species.js';
 
 function createRng(seed) {
   let a = seed >>> 0;
@@ -38,12 +38,19 @@ export class ProceduralTree {
     this.smoothForce = 0;
     this.smoothDir = 0;
     this.smoothReversals = 0;
+    this.smoothFreqHz = this.species.physics.resonanceFreqHz || 1.85;
+    this.smoothResMatch = 0;
+    this.smoothWaveGain = 0.75;
+    this.smoothFreqRatio = 1.0;
     this.kickShock = 0;
     this.kickIntensity = 0;
     this.shakeSummary = {
       energy: 0,
       tipDisplacement: 0,
       windLean: 0,
+      frequencyHz: 0,
+      resonanceFreqHz: this.species.physics.resonanceFreqHz || 1.85,
+      resonanceMatch: 0,
     };
   }
 
@@ -57,6 +64,10 @@ export class ProceduralTree {
     this.smoothForce = 0;
     this.smoothDir = 0;
     this.smoothReversals = 0;
+    this.smoothFreqHz = this.species.physics.resonanceFreqHz || 1.85;
+    this.smoothResMatch = 0;
+    this.smoothWaveGain = 0.75;
+    this.smoothFreqRatio = 1.0;
     this.kickShock = 0;
     this.kickIntensity = 0;
 
@@ -145,46 +156,50 @@ export class ProceduralTree {
 
     const stiffScale = this.species.physics.stiffnessScale;
     const swingScale = this.species.physics.swingScale ?? 1.0;
-    let stiffness = 48;
-    let damping = 7.6;
+    const resFreqHz = this.species.physics.resonanceFreqHz || 1.85;
+    const freqScale = resFreqHz / 1.85;
+    const freqScaleSq = freqScale * freqScale;
+
+    let stiffness = 132 * freqScaleSq;
+    let damping = 11.0 * freqScale;
     let torqueScale = 1.0;
     let shudderSens = 0.25;
     let maxTheta = 0.28;
 
+    // Eigenfrequencies tuned around species intrinsic resonance omega_0 = 2*pi*resonanceFreqHz
     if (isWeep) {
-      stiffness = (11.5 + rng() * 3.5) * stiffScale;
-      damping = 2.35 + rng() * 0.45;
-      torqueScale = 1.65;
-      shudderSens = 0.72;
+      stiffness = (98 + rng() * 18) * freqScaleSq;
+      damping = 2 * 0.43 * Math.sqrt(stiffness);
+      torqueScale = 1.15;
+      shudderSens = 0.52;
       maxTheta = 0.56;
     } else if (depth === 0) {
-      stiffness = 62 * stiffScale;
-      damping = 9.2;
-      torqueScale = 0.34;
-      shudderSens = 0.06;
+      stiffness = 215 * stiffScale * freqScaleSq;
+      damping = 2 * 0.58 * Math.sqrt(stiffness);
+      torqueScale = 0.78;
+      shudderSens = 0.08;
       maxTheta = 0.075;
     } else if (depth === 1) {
-      stiffness = (34 + rng() * 5) * stiffScale;
-      damping = 5.6;
-      torqueScale = 0.85;
-      shudderSens = 0.22;
+      stiffness = (140 + rng() * 14) * freqScaleSq;
+      damping = 2 * 0.50 * Math.sqrt(stiffness);
+      torqueScale = 0.94;
+      shudderSens = 0.20;
       maxTheta = 0.20;
     } else if (depth === 2) {
-      stiffness = (23 + rng() * 4) * stiffScale;
-      damping = 4.2;
-      torqueScale = 1.25;
-      shudderSens = 0.48;
+      stiffness = (126 + rng() * 14) * freqScaleSq;
+      damping = 2 * 0.46 * Math.sqrt(stiffness);
+      torqueScale = 1.02;
+      shudderSens = 0.34;
       maxTheta = 0.30;
     } else {
-      stiffness = (17 + rng() * 4) * stiffScale;
-      damping = 3.2;
-      torqueScale = 1.55;
-      shudderSens = 0.82;
+      stiffness = (114 + rng() * 14) * freqScaleSq;
+      damping = 2 * 0.44 * Math.sqrt(stiffness);
+      torqueScale = 1.08;
+      shudderSens = 0.48;
       maxTheta = 0.42;
     }
 
     // Scale branch swinging amplitude by species swingScale (0.50 on Willow = 50% swing amplitude)
-    torqueScale *= swingScale;
     maxTheta *= swingScale;
 
     // Bark decorative grain paths (deterministic local UV offsets for depth <= 2)
@@ -1077,18 +1092,34 @@ export class ProceduralTree {
     const active = Boolean(waveInput?.active);
     const limbForce = Number.isFinite(waveInput?.limbForce) ? waveInput.limbForce : 1.0;
     const amplitudeTier = Number.isFinite(waveInput?.amplitudeTier) ? waveInput.amplitudeTier : 0.2;
-    const speedFactor = Number.isFinite(waveInput?.speedFactor) ? waveInput.speedFactor : 0;
     const directionX = Number.isFinite(waveInput?.directionX) ? clamp(waveInput.directionX, -1, 1) : 0;
     const reversalsPerSec = Number.isFinite(waveInput?.reversalsPerSec) ? waveInput.reversalsPerSec : 0;
+    const resFreqHz = this.species.physics.resonanceFreqHz || 1.85;
+    const inputFreqHz =
+      Number.isFinite(waveInput?.frequencyHz) && waveInput.frequencyHz > 0
+        ? waveInput.frequencyHz
+        : reversalsPerSec * 0.5;
 
-    const targetForce = active ? limbForce * amplitudeTier * clamp(speedFactor, 0.15, 2.2) : 0;
+    const res = computeResonanceResponse(inputFreqHz, resFreqHz);
+    // Normalized swipe amplitude (0.125 at 10% .. 1.00 at 80%) coupled with resonance waveGain
+    const ampNorm = clamp((limbForce * amplitudeTier) / 0.80, 0, 1.25);
+    const targetForce = active ? ampNorm * res.waveGain : 0;
+
     const attackRate = active ? 18 : 5.5;
     const envBlend = 1 - Math.exp(-attackRate * safeDt);
     this.smoothForce += (targetForce - this.smoothForce) * envBlend;
-    this.smoothDir += ((active ? directionX : 0) - this.smoothDir) * (1 - Math.exp(-14 * safeDt));
+    this.smoothDir += ((active ? directionX : 0) - this.smoothDir) * (1 - Math.exp(-32 * safeDt));
     this.smoothReversals += ((active ? reversalsPerSec : 0) - this.smoothReversals) * (1 - Math.exp(-10 * safeDt));
+    if (active && inputFreqHz > 0.05) {
+      this.smoothFreqHz += (res.frequencyHz - this.smoothFreqHz) * (1 - Math.exp(-12 * safeDt));
+      this.smoothResMatch += (res.match - this.smoothResMatch) * (1 - Math.exp(-12 * safeDt));
+      this.smoothWaveGain += (res.waveGain - this.smoothWaveGain) * (1 - Math.exp(-12 * safeDt));
+      this.smoothFreqRatio += (res.freqRatio - this.smoothFreqRatio) * (1 - Math.exp(-12 * safeDt));
+    } else {
+      this.smoothResMatch *= Math.exp(-5 * safeDt);
+    }
 
-    const steps = safeDt > 0.022 ? 2 : 1;
+    const steps = Math.max(1, Math.ceil(safeDt / 0.012));
     const subDt = safeDt / steps;
 
     for (let step = 0; step < steps; step++) {
@@ -1105,7 +1136,8 @@ export class ProceduralTree {
     this.kickShock = 1.0;
     this.kickIntensity = clampedInt;
     const swingScale = this.species.physics.swingScale ?? 1.0;
-    const impulseBase = (2.1 + 1.5 * clampedInt) * swingScale;
+    const freqScale = (this.species.physics.resonanceFreqHz || 1.85) / 1.85;
+    const impulseBase = (2.1 + 1.5 * clampedInt) * swingScale * freqScale;
 
     for (let i = 0; i < this.branches.length; i++) {
       const b = this.branches[i];
@@ -1122,40 +1154,57 @@ export class ProceduralTree {
   }
 
   _stepPhysics(dt) {
-    const force = this.smoothForce;
+    const force = this.smoothForce; // ampNorm * waveGain (peaks when f === f0, drops slightly off-resonance)
     const dir = this.smoothDir;
-    const rev = this.smoothReversals;
+    const resMatch = this.smoothResMatch;
+    const freqRatio = this.smoothFreqRatio;
 
     if (this.kickShock > 0.001) {
       this.kickShock *= Math.exp(-3.4 * dt);
       if (this.kickShock < 0.002) this.kickShock = 0;
     }
 
-    // Harmonic excitation frequency increases with waving speed & reversal tempo
-    const shudderOmega = 10.5 + rev * 2.6 + force * 4.5;
+    const resFreqHz = this.species.physics.resonanceFreqHz || 1.85;
+    const omega0 = Math.PI * 2 * resFreqHz;
+    const freqScaleSq = (resFreqHz / 1.85) * (resFreqHz / 1.85);
     const swingScale = this.species.physics.swingScale ?? 1.0;
     const kickEnv = this.kickShock * (1.0 + 0.65 * this.kickIntensity);
+
+    // Above resonance (f > f0), rapid finger reversals partially cancel and excite the tree's
+    // fundamental eigenmode at slightly reduced amplitude rather than freezing stiff
+    const highFreqModalMix = clamp((freqRatio - 1.02) / 0.88, 0, 0.88);
+    const harmonicOmega = omega0 * (1.85 + 0.35 * resMatch);
 
     for (let i = 0; i < this.branches.length; i++) {
       const b = this.branches[i];
 
       // Ambient serene idle breath
-      const idleBreeze =
-        (Math.sin(this.time * 0.85 + b.phase) * 0.14 +
-          Math.sin(this.time * 1.75 + b.phase * 1.6) * 0.06) *
+      const idleAngle =
+        (Math.sin(this.time * 0.85 + b.phase) * 0.0032 +
+          Math.sin(this.time * 1.75 + b.phase * 1.6) * 0.0014) *
+        (1 + b.depth * 0.55) *
         swingScale;
 
-      // Active directional wave push + high-frequency branch/twig shudder
-      const push = force * dir * 6.8;
-      const shudder =
-        Math.sin(this.time * shudderOmega + b.phase * 1.9) * force * b.shudderSens * (2.8 + 0.9 * rev);
+      // Coherent swipe push + fundamental eigenmode sway + resonant harmonic twig vibe
+      const modalSway = Math.sin(this.time * omega0 - b.depth * 0.16 + (b.phase - Math.PI) * 0.08);
+      const blendedDriveDir = dir * (1 - highFreqModalMix * 0.65) + modalSway * (highFreqModalMix * 0.96);
+      const resonantBoost = 1.0 + 0.20 * resMatch;
+      const targetAngle = force * blendedDriveDir * b.maxTheta * 0.92 * b.torqueScale * resonantBoost;
 
-      // Trunk-kick mechanical shockwave ringing through trunk and branches
+      const shudderAngle =
+        Math.sin(this.time * harmonicOmega + b.phase * 1.9) *
+        force *
+        (0.08 + 0.22 * resMatch) *
+        b.shudderSens *
+        b.maxTheta;
+
+      // Trunk-kick / Wind tornado mechanical shockwave ringing through trunk and branches
       const kickRinging =
         kickEnv > 0
           ? Math.sin(this.time * 27.5 + b.phase * 1.3 + b.depth * 0.9) *
             kickEnv *
-            (b.depth === 0 ? 4.2 : 5.6 + b.depth * 2.2) *
+            (b.depth === 0 ? 11.5 : 15.0 + b.depth * 6.0) *
+            freqScaleSq *
             swingScale
           : 0;
 
@@ -1163,14 +1212,14 @@ export class ProceduralTree {
       let parentKick = 0;
       if (b.isWeep && b.parentIdx >= 0) {
         const p = this.branches[b.parentIdx];
-        parentKick = -p.omega * 0.55;
+        parentKick = -p.omega * 0.55 * (resFreqHz / 1.85);
       }
 
-      const torque = (push + shudder) * b.torqueScale + idleBreeze + parentKick + kickRinging;
+      const torque = b.stiffness * (targetAngle + shudderAngle + idleAngle) + parentKick + kickRinging;
 
       // Nonlinear soft-limit spring stiffness so high amplitudes look elastic, never broken
-      const ratio = b.theta / b.maxTheta;
-      const nonlinearStiff = b.stiffness * (1 + ratio * ratio * 1.6);
+      const ratio = b.theta / Math.max(0.02, b.maxTheta);
+      const nonlinearStiff = b.stiffness * (1 + ratio * ratio * 0.55);
 
       const accel = torque - nonlinearStiff * b.theta - b.damping * b.omega;
       b.omega += accel * dt;
@@ -1272,7 +1321,8 @@ export class ProceduralTree {
       a.angle = a.restAngle + b.cumAngle;
 
       const speed = Math.hypot(a.vx, a.vy);
-      const instantEnergy = clamp(Math.abs(b.omega) * 0.42 + speed / 190, 0, 2.2);
+      const freqScale = (this.species.physics.resonanceFreqHz || 1.85) / 1.85;
+      const instantEnergy = clamp((Math.abs(b.omega) / freqScale) * 0.36 + speed / (210 * freqScale), 0, 2.2);
       a.shakeEnergy += (instantEnergy - a.shakeEnergy) * (1 - Math.exp(-12 * Math.max(dt, 0.016)));
 
       totalEnergy += a.shakeEnergy;
@@ -1283,6 +1333,9 @@ export class ProceduralTree {
     this.shakeSummary.energy = totalEnergy / count;
     this.shakeSummary.tipDisplacement = totalDisp / count;
     this.shakeSummary.windLean = leanCount > 0 ? leanSum / leanCount : 0;
+    this.shakeSummary.frequencyHz = this.smoothFreqHz;
+    this.shakeSummary.resonanceFreqHz = this.species.physics.resonanceFreqHz || 1.85;
+    this.shakeSummary.resonanceMatch = this.smoothResMatch;
   }
 
   getCanopyAnchors() {

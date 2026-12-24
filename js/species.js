@@ -48,6 +48,7 @@ export const SPECIES = {
       baseScale: 0.85,
       spriteDrawSize: 25,
       stiffnessScale: 1.0,
+      resonanceFreqHz: 1.85,
       flutterAmp: 28,
       flutterFreq: 2.5,
       terminalVyBase: 72,
@@ -101,6 +102,7 @@ export const SPECIES = {
       baseScale: 0.85,
       spriteDrawSize: 25,
       stiffnessScale: 1.06,
+      resonanceFreqHz: 2.75,
       flutterAmp: 26,
       flutterFreq: 2.4,
       terminalVyBase: 74,
@@ -154,6 +156,7 @@ export const SPECIES = {
       baseScale: 0.86,
       spriteDrawSize: 26,
       stiffnessScale: 0.96,
+      resonanceFreqHz: 2.30,
       flutterAmp: 32,
       flutterFreq: 2.2,
       terminalVyBase: 76,
@@ -208,6 +211,7 @@ export const SPECIES = {
       spriteDrawSize: 27,
       stiffnessScale: 0.84,
       swingScale: 0.50,
+      resonanceFreqHz: 1.05,
       flutterAmp: 24,
       flutterFreq: 2.8,
       terminalVyBase: 78,
@@ -261,6 +265,7 @@ export const SPECIES = {
       baseScale: 0.85,
       spriteDrawSize: 25,
       stiffnessScale: 1.04,
+      resonanceFreqHz: 1.45,
       flutterAmp: 30,
       flutterFreq: 2.35,
       terminalVyBase: 76,
@@ -272,4 +277,36 @@ export const SPECIES = {
 
 export function getSpecies(id) {
   return SPECIES[id] || SPECIES.cherry;
+}
+
+/**
+ * Evaluates harmonic resonance matching between the player's swipe frequency `frequencyHz`
+ * and a tree species' intrinsic resonance frequency `resonanceFreqHz`.
+ *
+ * Uses a classical damped-oscillator bandpass resonance curve:
+ *   eta(f, f0) = 1 / (1 + Q^2 * (f / f0 - f0 / f)^2)
+ * - Peaks at eta = 1.0 when f === f0 (maximum tree wave amplitude & fast leaf drop).
+ * - Falls off symmetrically when f < f0 (too slow) or f > f0 (too fast):
+ *   - `waveGain` slightly drops (~0.66-0.72 off-resonance vs 1.00 at resonance).
+ *   - `dropGain` reduces leaf-drop rate (~0.45-0.55 off-resonance vs 1.85 at resonance).
+ */
+export function computeResonanceResponse(frequencyHz, resonanceFreqHz = 1.85) {
+  const f0 = Number.isFinite(resonanceFreqHz) && resonanceFreqHz > 0.1 ? resonanceFreqHz : 1.85;
+  const f = Number.isFinite(frequencyHz) && frequencyHz > 0.05 ? frequencyHz : f0 * 0.45;
+  const ratio = f / f0;
+  const detune = ratio - 1 / ratio;
+  const Q = 1.45;
+  const match = 1 / (1 + Q * Q * detune * detune);
+
+  const waveGain = 0.65 + 0.35 * match;
+  const dropGain = 0.34 + 1.24 * match;
+
+  return {
+    frequencyHz: f,
+    resonanceFreqHz: f0,
+    freqRatio: ratio,
+    match,
+    waveGain,
+    dropGain,
+  };
 }

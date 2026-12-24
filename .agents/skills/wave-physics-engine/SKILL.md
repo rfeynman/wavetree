@@ -17,9 +17,10 @@ Implements coupled gesture-to-tree physics and perspective leaf carpeting for Wa
 - **Two Limb Choices (`Arm` vs `Leg`)**:
   - `leg`: `limbForce = 1.0`
   - `arm`: `limbForce = 0.5` (Arm force is strictly 50% of Leg force).
-- **Combined Tree Force Function**:
-  Given normalized wave speed `speedFactor = clamp(pointerSpeed / 900, 0.15, 2.0)`:
-  `appliedForce = limbForce * amplitudeTier * speedFactor`
+- **Intrinsic Species Resonance Frequencies (`resonanceFreqHz`)**:
+  - `willow`: `1.05 Hz`, `ginkgo`: `1.45 Hz`, `cherry`: `1.85 Hz`, `maple`: `2.30 Hz`, `peach`: `2.75 Hz`.
+  - Bandpass resonance factor: `eta(f, f0) = 1 / (1 + Q^2 * (f/f0 - f0/f)^2)` (`Q = 1.45`), giving `waveGain = 0.65 + 0.35 * eta` and `dropGain = 0.34 + 1.24 * eta`.
+  - Matching `f === f0` maximizes branch wave excursion and leaf-drop speed; swiping too slow (`f < f0`) or too fast (`f > f0`) slightly reduces branch wave amplitude and lowers leaf drop rate.
 
 ## 2. Harmonic Branch Vibration
 - Each branch depth level (`d = 0..maxDepth`) carries angular offset `theta` and angular velocity `omega`.

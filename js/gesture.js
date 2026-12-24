@@ -1,10 +1,17 @@
 export const AMPLITUDE_TIERS = [0.10, 0.20, 0.40, 0.60, 0.80];
 
-const SLIDING_WINDOW_MS = 480;
-const REVERSAL_WINDOW_MS = 900;
-const IDLE_TIMEOUT_MS = 110;
+const MAX_SAMPLE_RETENTION_MS = 1600;
+const STROKE_WINDOW_MS = 2600;
+const STROKE_IDLE_RESET_MS = 1600;
+const REVERSAL_MIN_DT_MS = 58;
+const REVERSAL_MIN_DIST_PX = 16;
+const IDLE_TIMEOUT_MS = 130;
 const TRAIL_MAX_AGE_SEC = 0.34;
 const TRAIL_MAX_POINTS = 48;
+
+function clamp(v, min, max) {
+  return v < min ? min : v > max ? max : v;
+}
 
 export function snapAmplitudeTier(spanRatio) {
   if (spanRatio < 0.15) return 0.10;
@@ -27,25 +34,35 @@ export class WaveGestureTracker {
     this.lockedAmplitude = null;
 
     this.samples = [];
-    this.reversals = [];
+    this.strokeTimes = [];
     this.trailPoints = [];
 
     this.rawSpan = 0;
+    this.lastStrokeSpan = 0;
+    this.lastStrokeSpanTime = 0;
     this.detectedTier = AMPLITUDE_TIERS[0];
     this.amplitudeTier = AMPLITUDE_TIERS[0];
 
     this.vx = 0;
     this.vy = 0;
     this.speed = 0;
+    this.peakSpeed = 240;
     this.speedFactor = 0;
     this.directionX = 0;
     this.reversalsPerSec = 0;
+    this.rawFrequencyHz = 0;
+    this.frequencyHz = 0;
 
     this.pointerX = 0;
     this.pointerY = 0;
     this.lastSample = null;
     this.lastMoveTime = 0;
     this.lastDirectionSign = 0;
+    this.lastStrokeTime = 0;
+    this.lastPressStartTime = 0;
+    this.reversalsInPress = 0;
+    this.turnX = 0;
+    this.turnY = 0;
     this.lastTrailPoint = null;
     this.waveStartedForPress = false;
     this.swingAnchorX = 0;
@@ -80,17 +97,27 @@ export class WaveGestureTracker {
     e.preventDefault();
 
     const now = performance.now();
+    if (this.lastMoveTime > 0 && now - this.lastMoveTime > STROKE_IDLE_RESET_MS) {
+      this.strokeTimes = [];
+      this.frequencyHz = 0;
+      this.rawFrequencyHz = 0;
+      this.lastStrokeSpan = 0;
+      this.lastPressStartTime = 0;
+    }
+
     this.activePointerId = e.pointerId;
     this.isPointerDown = true;
     this.waveStartedForPress = false;
+    this.reversalsInPress = 0;
     this.pointerX = e.clientX;
     this.pointerY = e.clientY;
     this.lastMoveTime = now;
 
     this.samples = [{ x: e.clientX, y: e.clientY, t: now }];
-    this.reversals = [];
     this.lastSample = { x: e.clientX, y: e.clientY, t: now };
     this.lastDirectionSign = 0;
+    this.turnX = e.clientX;
+    this.turnY = e.clientY;
     this.swingAnchorX = e.clientX;
     this.swingAnchorY = e.clientY;
     this.countedInitialSwing = false;
@@ -126,6 +153,7 @@ export class WaveGestureTracker {
     const y = e.clientY;
     this.pointerX = x;
     this.pointerY = y;
+    const normWidth = Math.max(280, window.innerWidth || 375);
 
     if (this.lastSample) {
       const dx = x - this.lastSample.x;
@@ -139,30 +167,60 @@ export class WaveGestureTracker {
       const instVx = dx / dtSec;
       const instVy = dy / dtSec;
 
-      const alpha = 0.38;
+      const alpha = 0.42;
       this.vx = this.vx * (1 - alpha) + instVx * alpha;
       this.vy = this.vy * (1 - alpha) + instVy * alpha;
 
-      // Track back-and-forth swing reversals & count distinct swings of the tree
       const swingDist = Math.hypot(x - this.swingAnchorX, y - this.swingAnchorY);
       if (!this.countedInitialSwing && swingDist >= 36) {
         this.countedInitialSwing = true;
         this.swingAnchorX = x;
         this.swingAnchorY = y;
+        // Support repeated discrete lifted-finger swipes as rhythmic strokes too
+        if (
+          this.reversalsInPress === 0 &&
+          this.lastPressStartTime > 0 &&
+          now - this.lastPressStartTime <= STROKE_IDLE_RESET_MS &&
+          now - this.lastStrokeTime >= REVERSAL_MIN_DT_MS
+        ) {
+          this.strokeTimes.push(now);
+          this.lastStrokeTime = now;
+        }
+        this.lastPressStartTime = now;
         this.onSwing?.();
       }
 
-      if (Math.abs(this.vx) > 45) {
-        const sign = this.vx > 0 ? 1 : -1;
-        if (this.lastDirectionSign !== 0 && sign !== this.lastDirectionSign) {
-          this.reversals.push(now);
-          if (this.countedInitialSwing && swingDist >= 28) {
-            this.swingAnchorX = x;
-            this.swingAnchorY = y;
-            this.onSwing?.();
+      // Dominant oscillation axis (supports horizontal, diagonal, and vertical waving)
+      const domV = Math.abs(this.vx) >= Math.abs(this.vy) * 0.65 ? this.vx : this.vy;
+      const turnDist = Math.hypot(x - this.turnX, y - this.turnY);
+
+      if (Math.abs(domV) > 38) {
+        const sign = domV > 0 ? 1 : -1;
+        if (this.lastDirectionSign === 0 && turnDist >= 10) {
+          this.lastDirectionSign = sign;
+        } else if (this.lastDirectionSign !== 0 && sign !== this.lastDirectionSign) {
+          if (
+            turnDist >= REVERSAL_MIN_DIST_PX &&
+            (this.lastStrokeTime === 0 || now - this.lastStrokeTime >= REVERSAL_MIN_DT_MS)
+          ) {
+            const completedSpan =
+              Math.hypot(x - this.turnX, (y - this.turnY) * 0.65) / normWidth;
+            this.lastStrokeSpan = completedSpan;
+            this.lastStrokeSpanTime = now;
+            this.turnX = x;
+            this.turnY = y;
+            this.strokeTimes.push(now);
+            this.lastStrokeTime = now;
+            this.reversalsInPress += 1;
+            this.lastDirectionSign = sign;
+
+            if (this.countedInitialSwing && swingDist >= 28) {
+              this.swingAnchorX = x;
+              this.swingAnchorY = y;
+              this.onSwing?.();
+            }
           }
         }
-        this.lastDirectionSign = sign;
       }
     }
 
@@ -201,6 +259,15 @@ export class WaveGestureTracker {
       return;
     }
 
+    const now = performance.now();
+    const normWidth = Math.max(280, window.innerWidth || 375);
+    const turnSpan =
+      Math.hypot(this.pointerX - this.turnX, (this.pointerY - this.turnY) * 0.65) / normWidth;
+    if (turnSpan > 0.06) {
+      this.lastStrokeSpan = Math.max(this.lastStrokeSpan * 0.6, turnSpan);
+      this.lastStrokeSpanTime = now;
+    }
+
     this.isPointerDown = false;
     this.activePointerId = null;
     this.lastSample = null;
@@ -219,47 +286,115 @@ export class WaveGestureTracker {
   }
 
   _pruneWindows(now) {
-    const sampleCutoff = now - SLIDING_WINDOW_MS;
+    const sampleCutoff = now - MAX_SAMPLE_RETENTION_MS;
     while (this.samples.length > 0 && this.samples[0].t < sampleCutoff) {
       this.samples.shift();
     }
 
-    const reversalCutoff = now - REVERSAL_WINDOW_MS;
-    while (this.reversals.length > 0 && this.reversals[0] < reversalCutoff) {
-      this.reversals.shift();
+    const strokeCutoff = now - STROKE_WINDOW_MS;
+    while (this.strokeTimes.length > 0 && this.strokeTimes[0] < strokeCutoff) {
+      this.strokeTimes.shift();
     }
   }
 
   _recomputeMetrics(now) {
+    const normWidth = Math.max(280, window.innerWidth || 375);
+    this.speed = Math.hypot(this.vx, this.vy);
+    if (this.speed > this.peakSpeed) {
+      this.peakSpeed = this.speed;
+    }
+
+    // 1. Estimate swipe frequency in Hz (full back-and-forth cycles per second; 2 strokes = 1 cycle)
+    let targetFreqHz = this.rawFrequencyHz;
+    if (this.strokeTimes.length >= 2) {
+      const startIdx = Math.max(1, this.strokeTimes.length - 4);
+      let weightedSum = 0;
+      let weightTotal = 0;
+      let w = 1.0;
+      for (let i = startIdx; i < this.strokeTimes.length; i++) {
+        const halfDt = clamp((this.strokeTimes[i] - this.strokeTimes[i - 1]) / 1000, 0.055, 1.6);
+        weightedSum += halfDt * w;
+        weightTotal += w;
+        w *= 1.45;
+      }
+      let avgHalfPeriod = weightTotal > 0 ? weightedSum / weightTotal : 0.35;
+      const sinceLast = (now - this.strokeTimes[this.strokeTimes.length - 1]) / 1000;
+      if (this.isPointerDown && sinceLast > avgHalfPeriod * 1.18) {
+        avgHalfPeriod = Math.max(avgHalfPeriod, (avgHalfPeriod + sinceLast) * 0.52);
+      }
+      targetFreqHz = clamp(1 / (2 * avgHalfPeriod), 0.25, 6.0);
+    } else if (this.isPointerDown && this.speed > 18) {
+      // Initial half-stroke fallback before first reversal completes: v_rms ≈ 2.22 * A * f
+      const curTurnSpanPx = Math.hypot(
+        this.pointerX - this.turnX,
+        (this.pointerY - this.turnY) * 0.65
+      );
+      const estSpanPx = Math.max(70, curTurnSpanPx, this.rawSpan * normWidth);
+      targetFreqHz = clamp(this.speed / (2.35 * estSpanPx), 0.35, 4.8);
+    }
+
+    if (this.isPointerDown && targetFreqHz > 0) {
+      this.rawFrequencyHz = targetFreqHz;
+      if (this.frequencyHz <= 0.01) {
+        this.frequencyHz = targetFreqHz;
+      } else {
+        this.frequencyHz += (targetFreqHz - this.frequencyHz) * 0.34;
+      }
+    }
+
+    // 2. Measure swipe amplitude across a frequency-adapted window so slow waves measure full span too
+    const estHalfPeriodMs =
+      this.frequencyHz > 0.22 ? clamp(500 / this.frequencyHz, 340, 1450) : 650;
+    const activeWindowMs = clamp(estHalfPeriodMs * 1.28, 460, MAX_SAMPLE_RETENTION_MS);
+    const winCutoff = now - activeWindowMs;
+
+    let windowSpan = 0;
     if (this.samples.length >= 2) {
       let minX = Infinity;
       let maxX = -Infinity;
       let minY = Infinity;
       let maxY = -Infinity;
+      let count = 0;
 
-      for (let i = 0; i < this.samples.length; i += 1) {
+      for (let i = this.samples.length - 1; i >= 0; i--) {
         const s = this.samples[i];
+        if (s.t < winCutoff && count >= 2) break;
         if (s.x < minX) minX = s.x;
         if (s.x > maxX) maxX = s.x;
         if (s.y < minY) minY = s.y;
         if (s.y > maxY) maxY = s.y;
+        count++;
       }
 
-      const normWidth = Math.max(280, window.innerWidth || 375);
-      this.rawSpan = Math.hypot(maxX - minX, (maxY - minY) * 0.65) / normWidth;
-    } else {
-      this.rawSpan = 0;
+      if (count >= 2) {
+        windowSpan = Math.hypot(maxX - minX, (maxY - minY) * 0.65) / normWidth;
+      }
     }
 
+    let strokeHoldSpan = 0;
+    if (this.lastStrokeSpan > 0) {
+      const ageMs = Math.max(0, now - this.lastStrokeSpanTime);
+      const holdMs = Math.max(520, estHalfPeriodMs * 1.45);
+      if (ageMs <= holdMs) {
+        strokeHoldSpan = this.lastStrokeSpan;
+      } else {
+        const fade = Math.exp(-(ageMs - holdMs) / 420);
+        strokeHoldSpan = this.lastStrokeSpan * fade;
+      }
+    }
+
+    this.rawSpan = Math.max(windowSpan, strokeHoldSpan);
     this.detectedTier = snapAmplitudeTier(this.rawSpan);
     this.amplitudeTier = this.lockedAmplitude !== null ? this.lockedAmplitude : this.detectedTier;
 
-    this.reversalsPerSec = this.reversals.length / (REVERSAL_WINDOW_MS / 1000);
-    const resonanceBoost = 1 + Math.min(0.28, this.reversalsPerSec * 0.06);
+    this.reversalsPerSec = this.frequencyHz * 2;
+    this.speedFactor = clamp(this.speed / 750, 0, 2.2);
 
-    this.speed = Math.hypot(this.vx, this.vy);
-    this.speedFactor = Math.min(2.2, Math.max(0, (this.speed / 750) * resonanceBoost));
-    this.directionX = Math.max(-1, Math.min(1, this.vx / 520));
+    // Unit-normalized oscillatory stroke direction in [-1, 1] regardless of slow vs fast wave speed
+    const signedV =
+      Math.abs(this.vx) >= Math.abs(this.vy) * 0.65 ? this.vx : this.vx + this.vy * 0.75;
+    const normSpeed = Math.max(85, this.peakSpeed * 0.68);
+    this.directionX = clamp(signedV / normSpeed, -1, 1);
   }
 
   setLockedAmplitude(tier) {
@@ -279,6 +414,8 @@ export class WaveGestureTracker {
   update(dt) {
     const safeDt = Math.min(0.05, Math.max(0, dt || 0));
     const now = performance.now();
+
+    this.peakSpeed = Math.max(120, this.peakSpeed * Math.exp(-safeDt * 1.9));
 
     // Age out airy trail points
     if (this.trailPoints.length > 0) {
@@ -323,6 +460,7 @@ export class WaveGestureTracker {
       detectedTier: this.detectedTier,
       lockedAmplitude: this.lockedAmplitude,
       rawSpan: this.rawSpan,
+      frequencyHz: this.frequencyHz,
       speed: this.speed,
       speedFactor: this.speedFactor,
       vx: this.vx,

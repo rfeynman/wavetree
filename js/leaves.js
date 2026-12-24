@@ -1,6 +1,6 @@
 // js/leaves.js — HiDPI botanical sprite atlas, decaying drop physics, and perspective foreground ground carpet
 
-import { getSpecies } from './species.js';
+import { getSpecies, computeResonanceResponse } from './species.js';
 import { computeGroundSurfaceY } from './scene.js';
 
 const SPRITE_SIZE = 144;
@@ -869,8 +869,12 @@ export class FoliageSystem {
     const active = Boolean(waveInput?.active);
     const limbForce = Number.isFinite(waveInput?.limbForce) ? clamp(waveInput.limbForce, 0.2, 2.0) : 1.0;
     const ampTier = Number.isFinite(waveInput?.amplitudeTier) ? clamp(waveInput.amplitudeTier, 0.05, 1.0) : 0.2;
-    const speedFactor = Number.isFinite(waveInput?.speedFactor) ? clamp(waveInput.speedFactor, 0.15, 2.2) : 0.4;
     const directionX = Number.isFinite(waveInput?.directionX) ? clamp(waveInput.directionX, -1, 1) : 0;
+    const reversalsPerSec = Number.isFinite(waveInput?.reversalsPerSec) ? waveInput.reversalsPerSec : 0;
+    const frequencyHz =
+      Number.isFinite(waveInput?.frequencyHz) && waveInput.frequencyHz > 0
+        ? waveInput.frequencyHz
+        : reversalsPerSec * 0.5;
 
     // 1. Sync backdrop clusters & attached canopy leaves with vibrating branch anchors
     for (let i = 0; i < this.backdropClusters.length; i++) {
@@ -927,11 +931,14 @@ export class FoliageSystem {
     const remainingRatio = this.attachedCount / Math.max(1, this.initialCount);
 
     if (active && this.attachedCount > minKeep && anchors.length > 0 && layout) {
-      // Long-tail depletion curve: rich initial shower, gradual mid slowdown, and drawn-out ~80-100s tail to shake 100% bare
+      // Leaf drop is a function of swipe amplitude (`ampTier`) AND swipe frequency (`frequencyHz` vs species `resonanceFreqHz`):
+      // - Maximum fast drop when swipe frequency matches the tree's intrinsic resonance frequency (~80-100s to shed 100%).
+      // - Reduced drop when swipe frequency is too high or too low.
+      const res = computeResonanceResponse(frequencyHz, this.species.physics.resonanceFreqHz);
       const decayCurve = 0.019 + 0.981 * Math.pow(remainingRatio, 1.80);
-      const forceTerm = Math.pow(limbForce * ampTier, 1.25);
-      const speedTerm = 0.4 + 0.9 * speedFactor;
-      const dropRate = this.species.physics.dropRateBase * forceTerm * speedTerm * decayCurve;
+      const amplitudeTerm = Math.pow(limbForce * ampTier, 1.25);
+      const dropRate = this.species.physics.dropRateBase * amplitudeTerm * res.dropGain * decayCurve;
+      const effectiveDropAmp = clamp(ampTier * res.waveGain, 0.06, 0.90);
 
       this.dropAccumulator += dropRate * safeDt;
       const toSpawn = Math.min(14, Math.floor(this.dropAccumulator));
@@ -939,7 +946,7 @@ export class FoliageSystem {
         this.dropAccumulator -= toSpawn;
         for (let s = 0; s < toSpawn; s++) {
           if (this.attachedCount <= minKeep) break;
-          this._detachBestCandidate(anchors, layout, ampTier, limbForce, directionX);
+          this._detachBestCandidate(anchors, layout, effectiveDropAmp, limbForce, directionX);
         }
       }
     } else if (!active && this.attachedCount > Math.round(this.initialCount * 0.08) && anchors.length > 0 && layout) {

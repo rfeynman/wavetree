@@ -243,6 +243,7 @@ class WaveTreeApp {
         active: gestureState.active,
         limbForce: this.limbForce,
         amplitudeTier: gestureState.amplitudeTier,
+        frequencyHz: gestureState.frequencyHz,
         speedFactor: gestureState.speedFactor,
         directionX: gestureState.directionX,
         reversalsPerSec: gestureState.reversalsPerSec,
